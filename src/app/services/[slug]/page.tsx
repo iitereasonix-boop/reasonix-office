@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BookingButton } from "@/components/BookingModal";
 import { PublicFooter, PublicHeader } from "@/components/PublicChrome";
-import { services } from "@/lib/office";
+import { office, services } from "@/lib/office";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -12,7 +12,7 @@ export const generateStaticParams = () => services.map(({ slug }) => ({ slug }))
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  return { title: `${services.find((service) => service.slug === slug)?.title ?? "خدماتنا"} | ريزونكس` };
+  return { title: `${services.find((service) => service.slug === slug)?.title ?? "خدماتنا"} | ${office.shortName}` };
 }
 
 export default async function ServicePage({ params }: Props) {

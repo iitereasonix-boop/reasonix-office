@@ -11,6 +11,7 @@
  * تلقائياً في الوضعين الليلي والنهاري، تماماً كما كان الشكل المتجهي يفعل.
  * لا تستبدل هذه الملفات ولا ترسم الشعار يدوياً.
  */
+import { office } from "@/lib/office";
 
 /** العلامة وحدها. الاسم محفوظ لأن كل شاشات النظام تستدعيه. */
 export function ScaleLogo({ size = 44 }: { size?: number }) {
@@ -19,7 +20,7 @@ export function ScaleLogo({ size = 44 }: { size?: number }) {
       className="rx-mark"
       style={{ width: size, height: size }}
       role="img"
-      aria-label="شعار ريزونكس"
+      aria-label={`شعار ${office.shortName}`}
     />
   );
 }
@@ -58,7 +59,7 @@ export function Robot({ size = 56, full = false }: { size?: number; full?: boole
       height={full ? size * 1.25 : size}
       viewBox={full ? "0 0 120 150" : "0 0 120 120"}
       role="img"
-      aria-label="مساعد ريزونكس"
+      aria-label={`مساعد ${office.shortName}`}
     >
       <defs>
         <linearGradient id="rx-shell" x1="0" y1="0" x2="1" y2="1">

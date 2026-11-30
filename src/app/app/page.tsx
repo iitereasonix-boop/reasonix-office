@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent } from "react";
 import { useUser } from "@/components/AppShell";
+import { office } from "@/lib/office";
 import { typeColor } from "@/components/case-status";
 import { Donut } from "@/components/charts";
 import { caseTypes, courts, dayKey, Empty, formatDate, formatDateTime, formatTime, Loader, Pill, timeAgo, useData } from "@/components/ui";
@@ -37,7 +38,7 @@ export default function Dashboard() {
         <div className="dash-head">
           <section className="banner" aria-hidden="true" />
           <section className="stats">
-            <div className="stat stat-welcome"><span className="stat-icon"><UsersRound /></span><div><h1>مرحباً بك في نظام ريزونكس</h1><small>معاً نحو إدارة قانونية أكثر كفاءة واحترافية</small></div></div>
+            <div className="stat stat-welcome"><span className="stat-icon"><UsersRound /></span><div><h1>مرحباً بك في نظام {office.shortName}</h1><small>معاً نحو إدارة قانونية أكثر كفاءة واحترافية</small></div></div>
             <Stat href="/app/cases" icon={<Scale />} value={counts.cases} label="إجمالي القضايا" />
             <Stat href={`/app/hearings?date=${dayKey(new Date())}`} icon={<CalendarDays />} value={counts.today} label="جلسات اليوم" />
             <Stat href="/app/judgments" icon={<FileText />} value={counts.appeals} label="مواعيد طعن قريبة" />
@@ -145,7 +146,7 @@ function AssistantWidget() {
   }
   return (
     <section className="card assistant-widget">
-      <Image className="robot-panel" src="/images/robot-panel.jpg" alt="مساعد ريزونكس يسأل: كيف يمكنني مساعدتك اليوم؟" width={322} height={296} priority />
+      <Image className="robot-panel" src="/images/robot-panel.jpg" alt={`مساعد ${office.shortName} يسأل: كيف يمكنني مساعدتك اليوم؟`} width={322} height={296} priority />
       {quick.map((item) => <button key={item.label} className="quick" onClick={() => ask(item.text)}>{item.icon}<span>{item.label}</span></button>)}
       <Link href="/app/clients" className="quick"><Search size={16} /><span>البحث عن عميل</span></Link>
       <form className="ask" onSubmit={submit}>

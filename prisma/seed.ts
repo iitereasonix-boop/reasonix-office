@@ -16,7 +16,7 @@ async function main() {
     where: { email: normalizedEmail },
     update: {},
     create: {
-      name: "ريزونكس",
+      name: process.env.INITIAL_LAWYER_NAME?.trim() || process.env.NEXT_PUBLIC_OFFICE_SHORT_NAME?.trim() || "ريزونكس",
       email: normalizedEmail,
       passwordHash: await bcrypt.hash(password, 12),
       role: Role.SENIOR_LAWYER,

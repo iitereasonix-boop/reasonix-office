@@ -308,6 +308,6 @@ test("web pages become plain text without scripts", () => {
 
 test("the page reader never reaches the server's own network", async () => {
   for (const url of ["http://127.0.0.1:5432", "http://localhost/", "http://169.254.169.254/latest/meta-data", "http://[::1]/", "http://10.0.0.5/", "http://192.168.1.1/", "file:///etc/passwd", "http://user:pass@example.com/"]) {
-    await assert.rejects(readWebPage(url), undefined, url);
+    await assert.rejects(readWebPage(url), Error, url);
   }
 });

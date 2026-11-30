@@ -2,6 +2,7 @@
 
 import { Download } from "lucide-react";
 import { useEffect, useState } from "react";
+import { office } from "@/lib/office";
 
 // تسجيل Service Worker تلقائياً في كل البيئات (بما فيها التطوير للتجربة).
 export function RegisterSW() {
@@ -138,7 +139,7 @@ export function InstallButton() {
         <div className="flex-1">
           <p className="mb-1 font-bold text-[var(--gold,#e0ba72)]">تثبيت التطبيق على جهازك</p>
           {deferred ? (
-            <p className="mb-3 text-sm opacity-80">ثبّت «ريزونكس ونهار» كتطبيق مستقل بأيقونة خاصة، يعمل بنافذة كاملة بلا شريط متصفح.</p>
+            <p className="mb-3 text-sm opacity-80">ثبّت «{office.appName}» كتطبيق مستقل بأيقونة خاصة، يعمل بنافذة كاملة بلا شريط متصفح.</p>
           ) : iOS ? (
             <p className="mb-3 text-sm opacity-80">
               من شريط Safari اختر <strong>مشاركة</strong> ⬆️ ثم <strong>إضافة إلى الشاشة الرئيسية</strong>.

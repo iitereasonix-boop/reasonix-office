@@ -1,6 +1,7 @@
 "use client";
 
 import { PageHead } from "@/components/ui";
+import { office } from "@/lib/office";
 
 const sections: { title: string; intro?: string; items: [string, string][] }[] = [
   {
@@ -43,7 +44,7 @@ const sections: { title: string; intro?: string; items: [string, string][] }[] =
     ],
   },
   {
-    title: "٤. مساعد ريزونكس الذكي",
+    title: `٤. مساعد ${office.shortName} الذكي`,
     items: [
       ["اسأله بالعربي", "مثلاً: «ما آخر جلسة في قضية فلان؟» أو «لخّص لي ملف القضية»، فيجيب من ملفات المكتب."],
       ["مصدر لكل معلومة", "يبين من أين أخذ كل معلومة ليتحقق المحامي منها بنفسه."],
