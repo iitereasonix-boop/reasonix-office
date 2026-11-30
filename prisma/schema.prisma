@@ -260,6 +260,8 @@ model Conversation {
   userId    String
   caseId    String?
   title     String
+  /// "office" works on the office's own files; "general" researches law on the open web.
+  mode      String        @default("office")
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
   messages  ChatMessage[]
@@ -570,6 +572,7 @@ enum CaseType {
   COMMERCIAL
   PERSONAL_STATUS
   ADMINISTRATIVE
+  OTHER
 }
 
 enum CourtLevel {
@@ -577,6 +580,7 @@ enum CourtLevel {
   MAGISTRATES
   APPEAL
   CASSATION
+  OTHER
 }
 
 enum CaseStatus {

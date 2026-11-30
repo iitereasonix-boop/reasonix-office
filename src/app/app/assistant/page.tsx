@@ -1,14 +1,18 @@
 "use client";
 
 import {
-  AlertTriangle, BarChart3, Building2, CalendarDays, CheckCheck, Eye, FileEdit, FileText, Folder, Hash, History, Lightbulb, ListChecks, Paperclip, Plus, Scale, Send, Trash2, UserRound, Zap,
+  AlertTriangle, BarChart3, BookOpen, Building2, CalendarDays, CheckCheck, ExternalLink, Eye, FileEdit, FileText, Folder, Gavel, Globe, Hash, History, Landmark, Lightbulb, ListChecks, Paperclip, Plus, Scale, Send, Trash2, UserRound, Zap,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { UserAvatar, useUser } from "@/components/AppShell";
 import Image from "next/image";
 import { caseStatuses, caseTypes, courts, DOCUMENT_ACCEPT, DocumentViewer, formatDate, Modal, Pill, request, send, useData } from "@/components/ui";
+import { office } from "@/lib/office";
+
+type Mode = "office" | "general";
+const assistantPath = (mode: Mode) => (mode === "general" ? "/app/general-assistant" : "/app/assistant");
 
 type Source = { id: string; kind: string; label: string; detail?: string; documentId?: string; page?: number; href?: string };
 type DraftRef = { id: string; title: string; href: string };
@@ -20,7 +24,7 @@ type CaseFile = {
   hearings: { startsAt: string; decision: string | null }[];
   documents: { id: string; title: string; pageCount: number }[];
 };
-type ConversationRow = { id: string; title: string; updatedAt: string; legalCase: { id: string; caseNumber: string } | null };
+type ConversationRow = { id: string; title: string; mode: Mode; updatedAt: string; legalCase: { id: string; caseNumber: string } | null };
 
 const clock = (value: string) => new Intl.DateTimeFormat("ar-JO", { timeZone: "Asia/Amman", hour: "2-digit", minute: "2-digit", numberingSystem: "latn" }).format(new Date(value));
 
@@ -50,6 +54,9 @@ function Assistant() {
   const user = useUser();
   const router = useRouter();
   const params = useSearchParams();
+  const mode: Mode = usePathname().startsWith("/app/general-assistant") ? "general" : "office";
+  const general = mode === "general";
+  const assistantName = general ? "المساعد العام" : `مساعد ${office.shortName}`;
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversationId, setConversationId] = useState<string>();
   const [caseId, setCaseId] = useState(params.get("case") ?? "");
@@ -58,12 +65,15 @@ function Assistant() {
   const [viewing, setViewing] = useState<{ id: string; page?: number } | null>(null);
   const [history, setHistory] = useState(false);
   const [uploadNote, setUploadNote] = useState("");
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [pendingFileText, setPendingFileText] = useState("");
+  const [readingFile, setReadingFile] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const started = useRef(false);
 
   const { data: caseList } = useData<{ cases: CaseOption[] }>("/api/cases");
-  const { data: caseData, reload: reloadCase } = useData<{ case: CaseFile }>(caseId ? `/api/cases?id=${caseId}` : null);
+  const { data: caseData } = useData<{ case: CaseFile }>(caseId ? `/api/cases?id=${caseId}` : null);
   const { data: conversations, reload: reloadConversations } = useData<{ conversations: ConversationRow[] }>("/api/assistant/conversations");
   const file = caseId && caseData?.case.id === caseId ? caseData.case : null;
 
@@ -81,24 +91,34 @@ function Assistant() {
   }, []);
 
   const ask = useCallback(async (question: string) => {
-    if (!question.trim() || busy) return;
+    if (!question.trim() || busy || readingFile) return;
+    const attachedFile = pendingFile;
+    const reviewedFileText = pendingFileText;
     const now = new Date().toISOString();
     setBusy(true);
     setInput("");
+    setPendingFile(null);
+    setPendingFileText("");
+    setUploadNote("");
     setMessages((current) => [
       ...current,
-      { key: `u-${now}`, role: "USER", content: question, at: now },
-      { key: `a-${now}`, role: "ASSISTANT", content: "", at: now, pending: true, status: "يفكر…" },
+      { key: `u-${now}`, role: "USER", content: attachedFile ? `${question}\n📎 ${attachedFile.name}` : question, at: now },
+      { key: `a-${now}`, role: "ASSISTANT", content: "", at: now, pending: true, status: "Thinking…" },
     ]);
     try {
-      const response = await fetch("/api/assistant/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question, conversationId, caseId: caseId || undefined }),
-      });
+      const form = new FormData();
+      form.set("question", question);
+      form.set("mode", mode);
+      if (conversationId) form.set("conversationId", conversationId);
+      if (!attachedFile && caseId && !general) form.set("caseId", caseId);
+      if (attachedFile) {
+        form.set("file", attachedFile);
+        form.set("fileText", reviewedFileText);
+      }
+      const response = await fetch("/api/assistant/chat", { method: "POST", body: form });
       if (!response.ok || !response.body) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(body.error || "تعذر الوصول إلى المساعد.");
+        throw new Error(body.error || "Unable to reach the assistant.");
       }
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
@@ -121,11 +141,11 @@ function Assistant() {
       }
       void reloadConversations();
     } catch (issue) {
-      patchLast((message) => ({ ...message, content: issue instanceof Error ? issue.message : "تعذر الوصول إلى المساعد.", error: true, pending: false, status: undefined }));
+      patchLast((message) => ({ ...message, content: issue instanceof Error ? issue.message : "Unable to reach the assistant.", error: true, pending: false, status: undefined }));
     } finally {
       setBusy(false);
     }
-  }, [busy, caseId, conversationId, patchLast, reloadConversations]);
+  }, [busy, caseId, conversationId, general, mode, patchLast, pendingFile, pendingFileText, readingFile, reloadConversations]);
 
   useEffect(() => {
     const question = params.get("q");
@@ -136,7 +156,9 @@ function Assistant() {
   }, [ask, params]);
 
   async function openConversation(id: string) {
-    const { conversation } = await request<{ conversation: { id: string; legalCase: { id: string } | null; messages: { id: string; role: "USER" | "ASSISTANT"; content: string; sources: Source[] | null; drafts: DraftRef[] | null; createdAt: string }[] } }>(`/api/assistant/conversations?id=${id}`);
+    const { conversation } = await request<{ conversation: { id: string; mode: Mode; legalCase: { id: string } | null; messages: { id: string; role: "USER" | "ASSISTANT"; content: string; sources: Source[] | null; drafts: DraftRef[] | null; createdAt: string }[] } }>(`/api/assistant/conversations?id=${id}`);
+    // Each conversation opens in the assistant it was held with.
+    if (conversation.mode !== mode) router.push(assistantPath(conversation.mode));
     setConversationId(conversation.id);
     setCaseId(conversation.legalCase?.id ?? "");
     setMessages(conversation.messages.map((message) => ({ key: message.id, role: message.role, content: message.content, sources: message.sources ?? [], drafts: message.drafts ?? [], at: message.createdAt })));
@@ -159,30 +181,37 @@ function Assistant() {
     const chosen = event.target.files?.[0];
     event.target.value = "";
     if (!chosen) return;
-    if (!caseId) {
-      setUploadNote("اختر القضية أولاً ثم أرفق المستند.");
-      return;
-    }
-    setUploadNote(`جارٍ رفع «${chosen.name}»...`);
+    setPendingFile(chosen);
+    setPendingFileText("");
+    setReadingFile(true);
+    setUploadNote(`جارٍ قراءة ${chosen.name}...`);
     const form = new FormData();
     form.set("file", chosen);
-    form.set("caseId", caseId);
     try {
-      const { document } = await request<{ document: { extraction: string; title: string } }>("/api/documents", { method: "POST", body: form });
-      setUploadNote(document.extraction === "READY" ? `أُضيف «${document.title}» إلى ملف القضية ويمكنك السؤال عنه.` : `حُفظ «${document.title}» لكن تعذر استخراج نصه.`);
-      await reloadCase();
+      const result = await request<{ text: string; needsManualReview: boolean; hasReadableText: boolean }>("/api/assistant/read-file", { method: "POST", body: form });
+      setPendingFileText(result.text);
+      setUploadNote(result.hasReadableText
+        ? result.needsManualReview ? "فيه مواضع غير واضحة؛ راجع النص وعدّلها قبل الإرسال." : "راجع النص المستخرج وعدّله قبل الإرسال إذا لزم."
+        : "ما انستخرج نص. اكتب النص في المربع أدناه، أو فعّل قراءة الملفات الممسوحة من الإعدادات.");
     } catch (issue) {
-      setUploadNote(issue instanceof Error ? issue.message : "تعذر رفع الملف.");
+      setUploadNote(issue instanceof Error ? `${issue.message} تقدر تكتب النص يدوياً.` : "تعذرت قراءة الملف؛ تقدر تكتب النص يدوياً.");
+    } finally {
+      setReadingFile(false);
     }
   }
-
   const openSource = (source: Source) => {
-    if (source.documentId) setViewing({ id: source.documentId, page: source.page });
+    if (source.kind === "web" && source.href) window.open(source.href, "_blank", "noopener,noreferrer");
+    else if (source.documentId) setViewing({ id: source.documentId, page: source.page });
     else if (source.href) router.push(source.href);
   };
 
   const caseRef = file ? `القضية ${file.caseNumber}` : "القضية";
-  const suggestions = [
+  const suggestions = general ? [
+    { icon: Landmark, label: "نص مادة من قانون أردني", text: "ما نص المادة 256 من القانون المدني الأردني رقم 43 لسنة 1976، وهل عُدّلت؟" },
+    { icon: Gavel, label: "اجتهادات محكمة التمييز", text: "ابحث عن اجتهادات محكمة التمييز الأردنية في التعويض عن الضرر المعنوي." },
+    { icon: Globe, label: "قانون دولي", text: "ما موقف الأردن من اتفاقية الأمم المتحدة لعقود البيع الدولي للبضائع (فيينا 1980)؟" },
+    { icon: BookOpen, label: "آخر التعديلات التشريعية", text: "ما آخر تعديل على قانون العمل الأردني، وما أهم ما تضمنه؟" },
+  ] : [
     { icon: CalendarDays, label: "ما موعد الجلسة القادمة؟", text: `ما موعد الجلسة القادمة في ${caseRef}؟` },
     { icon: ListChecks, label: "لخّص ملف القضية", text: `لخّص لي ${caseRef}، واحكيلي شو آخر قرار وشو لازم أجهز للجلسة القادمة.` },
     { icon: Folder, label: "أعرض المستندات", text: `اعرض مستندات ${caseRef} وما يتضمنه كل منها باختصار.` },
@@ -197,15 +226,21 @@ function Assistant() {
         <header className="chat-head">
           <div className="chat-tools">
             <span className="online-pill"><i className="dot" /> متصل الآن</span>
+            <nav className="assistant-switch" aria-label="نوع المساعد">
+              <Link href="/app/assistant" className={general ? "" : "active"} aria-current={general ? undefined : "page"}><Scale size={15} /> مساعد المكتب</Link>
+              <Link href="/app/general-assistant" className={general ? "active" : ""} aria-current={general ? "page" : undefined}><Globe size={15} /> المساعد العام</Link>
+            </nav>
             <button className="btn btn-ghost btn-sm" onClick={() => setHistory(true)}><History size={16} /> المحادثات</button>
             <button className="btn btn-ghost btn-sm" onClick={newChat}><Plus size={16} /> جديدة</button>
           </div>
-          <div className="chat-title"><div><h1><i className="dot" /> مساعد ريزونكس الذكي</h1><p>مساعدك القانوني الذكي</p></div><Image src="/images/robot-chat.jpg" alt="مساعد ريزونكس" width={176} height={138} priority /></div>
+          <div className="chat-title"><div><h1><i className="dot" /> {general ? "المساعد العام" : `مساعد ${office.shortName} الذكي`}</h1><p>{general ? "باحث قانوني في المصادر الأردنية والدولية" : "مساعدك القانوني الذكي"}</p></div><Image src="/images/robot-chat.jpg" alt={assistantName} width={176} height={138} priority /></div>
         </header>
 
         <div className="chat-scroll" ref={scroller} aria-live="polite">
           {messages.length === 0 && (
-            <div className="chat-welcome"><Image className="welcome-robot" src="/images/robot-avatar.jpg" alt="" width={120} height={120} /><h2>أهلاً {user.name}</h2><p>اسأل عن أي قضية أو جلسة أو مستند. أبحث في ملفات المكتب وأعرض لك مصدر كل معلومة، والقرار يبقى لك.</p></div>
+            <div className="chat-welcome"><Image className="welcome-robot" src="/images/robot-avatar.jpg" alt="" width={120} height={120} /><h2>أهلاً {user.name}</h2><p>{general
+              ? "اسأل أي سؤال قانوني. أبحث في الويب كله، من التشريعات الأردنية الرسمية وأحكام المحاكم حتى المصادر الدولية، وأقرأ المصدر نفسه وأضع رابطه بجانب كل معلومة."
+              : "اسأل عن أي قضية أو جلسة أو مستند. أبحث في ملفات المكتب وأعرض لك مصدر كل معلومة، والقرار يبقى لك."}</p></div>
           )}
           {messages.map((message) => message.role === "USER" ? (
             <div className="msg msg-user" key={message.key}>
@@ -214,7 +249,7 @@ function Assistant() {
             </div>
           ) : (
             <div className="msg" key={message.key}>
-              <div className="msg-avatar bot"><Image src="/images/robot-avatar.jpg" alt="مساعد ريزونكس" width={84} height={84} /></div>
+              <div className="msg-avatar bot"><Image src="/images/robot-avatar.jpg" alt={assistantName} width={84} height={84} /></div>
               <div className={`bubble ${message.error ? "bubble-error" : ""}`}>
                 {message.status && <p className="typing"><span /><span /><span /> {message.status}</p>}
                 {message.content && <RichText text={message.content} sources={message.pending ? [] : message.sources ?? []} onCite={openSource} />}
@@ -224,13 +259,15 @@ function Assistant() {
                     {message.sources.map((source, index) => (
                       <div className="source" key={source.id}>
                         <span><em>{index + 1}</em>{source.label}{source.detail ? <small> ({source.detail})</small> : null}</span>
-                        <button className="btn btn-outline btn-sm" onClick={() => openSource(source)}><Eye size={15} /> {source.documentId ? "عرض المستند" : "عرض السجل"}</button>
+                        <button className="btn btn-outline btn-sm" onClick={() => openSource(source)}>
+                          {source.kind === "web" ? <><ExternalLink size={15} /> فتح المصدر</> : <><Eye size={15} /> {source.documentId ? "عرض المستند" : "عرض السجل"}</>}
+                        </button>
                       </div>
                     ))}
                   </div>
                 )}
                 {!message.pending && !message.error && !message.sources?.length && message.content && (
-                  <p className="no-source"><AlertTriangle size={14} /> هذه الإجابة غير مسندة إلى سجل أو مستند في المكتب.</p>
+                  <p className="no-source"><AlertTriangle size={14} /> {general ? "هذه الإجابة غير مسندة إلى مصدر، فلا تعتمد عليها قبل التحقق." : "هذه الإجابة غير مسندة إلى سجل أو مستند في المكتب."}</p>
                 )}
                 {!!message.warnings?.length && (
                   <p className="no-source"><AlertTriangle size={14} /> لم تُطابق هذه القيم أي سجل، تحقق منها: {message.warnings.join("، ")}</p>
@@ -246,8 +283,13 @@ function Assistant() {
         </div>
 
         {uploadNote && <p className="upload-note">{uploadNote}</p>}
+        {pendingFile && <section className="attachment-review">
+          <div className="attachment-review-head"><b><FileText size={16} /> {pendingFile.name}</b><button type="button" className="icon-btn" aria-label="إزالة الملف" onClick={() => { setPendingFile(null); setPendingFileText(""); setUploadNote(""); }}><Trash2 size={16} /></button></div>
+          <label><span>راجع النص المقروء وصحّح الأجزاء غير الواضحة قبل ما ترسله للمساعد</span><textarea dir="auto" rows={6} maxLength={180_000} value={pendingFileText} onChange={(event) => setPendingFileText(event.target.value)} /></label>
+          <small>النص المصحّح هو الذي سيستخدمه المساعد في الإجابة وإنشاء الملفات.</small>
+        </section>}
         <form className="composer" onSubmit={(event: FormEvent) => { event.preventDefault(); void ask(input); }}>
-          <button className="send-btn send-lg" aria-label="إرسال" disabled={busy || !input.trim()}><Send size={21} /></button>
+          <button className="send-btn send-lg" aria-label="إرسال" disabled={busy || readingFile || !input.trim()}><Send size={21} /></button>
           <textarea
             rows={1}
             value={input}
@@ -261,12 +303,19 @@ function Assistant() {
               }
             }}
           />
-          <button type="button" className="icon-btn" aria-label="إرفاق مستند بالقضية" onClick={() => fileInput.current?.click()}><Paperclip size={22} /></button>
+          <button type="button" className="icon-btn" aria-label="إرفاق ملف للمساعد" disabled={busy || readingFile} onClick={() => fileInput.current?.click()}><Paperclip size={22} /></button>
           <input type="file" hidden ref={fileInput} accept={DOCUMENT_ACCEPT} onChange={upload} />
         </form>
       </section>
 
       <aside className="chat-side">
+        {general ? (
+          <section className="card tip">
+            <h2><Globe size={18} /> كيف يعمل المساعد العام</h2>
+            <p>يبحث في كل مكان عن المواد القانونية فقط: ديوان التشريع والرأي، الجريدة الرسمية، المحاكم، نقابة المحامين، قواعد البيانات القانونية، والمصادر الدولية.</p>
+            <p>كل معلومة بجانبها رقم مصدرها، واضغط «فتح المصدر» لتراجع النص الأصلي. لا يطّلع على ملفات قضايا المكتب.</p>
+          </section>
+        ) : (
         <section className="case-panel">
           <header><Scale size={22} /><h2>معلومات القضية</h2></header>
           <select aria-label="اختر القضية" value={caseId} onChange={(event) => setCaseId(event.target.value)}>
@@ -284,6 +333,7 @@ function Assistant() {
             </dl>
           ) : <p className="case-panel-hint">اختر قضية ليبقى سياقها أمامك أثناء المحادثة.</p>}
         </section>
+        )}
 
         <section className="card suggestions">
           <h2><Zap size={18} /> اقتراحات سريعة</h2>
@@ -292,7 +342,7 @@ function Assistant() {
           ))}
         </section>
 
-        {lastDecision && (
+        {!general && lastDecision && (
           <section className="card tip">
             <h2><Lightbulb size={18} /> معلومة مهمة</h2>
             <p>آخر قرار مسجل بتاريخ {formatDate(lastDecision.startsAt)}: {lastDecision.decision}</p>
@@ -307,7 +357,7 @@ function Assistant() {
             <ul className="history">
               {conversations.conversations.map((item) => (
                 <li key={item.id}>
-                  <button onClick={() => void openConversation(item.id)}><b>{item.title}</b><small>{item.legalCase ? `القضية ${item.legalCase.caseNumber} · ` : ""}{formatDate(item.updatedAt)}</small></button>
+                  <button onClick={() => void openConversation(item.id)}><b>{item.title}</b><small>{item.mode === "general" ? "المساعد العام · " : ""}{item.legalCase ? `القضية ${item.legalCase.caseNumber} · ` : ""}{formatDate(item.updatedAt)}</small></button>
                   <button className="icon-btn" aria-label="حذف المحادثة" onClick={() => void removeConversation(item.id)}><Trash2 size={16} /></button>
                 </li>
               ))}

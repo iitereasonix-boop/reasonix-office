@@ -24,7 +24,7 @@ export default function PublicHome() {
           <div className="hero-main">
             <div className="hero-copy">
               <div className="hero-eyebrow"><Sparkles size={15} /> <span>استشارات وتمثيل قانوني في الأردن</span></div>
-              <h1><span>مكتب ريزونكس</span><strong>شريكك في العمل القانوني</strong></h1>
+              <h1><span>مكتب {office.shortName}</span><strong>شريكك في العمل القانوني</strong></h1>
               <div className="hero-rule" aria-hidden="true"><i /><span>خبرة · وضوح · ثقة</span><i /></div>
               <p>نرافقك بخبرة قانونية واضحة وخصوصية تحفظ حقوقك، من أول استشارة وحتى اكتمال خطوات قضيتك.</p>
               <div className="hero-cta">
@@ -45,7 +45,7 @@ export default function PublicHome() {
               <div className="hero-orbit" aria-hidden="true"><i /><i /><i /></div>
               <div className="hero-hud hero-hud-cases"><Landmark size={21} /><span><b>إدارة القضايا</b><small>بخطوات أوضح</small></span></div>
               <div className="hero-hud hero-hud-privacy"><ShieldCheck size={21} /><span><b>خصوصية عالية</b><small>أمان لكل ملف</small></span></div>
-              <div className="hero-stamp"><ScaleLogo size={25} /><span><b>مكتب ريزونكس</b><small>شريكك القانوني</small></span></div>
+              <div className="hero-stamp"><ScaleLogo size={25} /><span><b>مكتب {office.shortName}</b><small>شريكك القانوني</small></span></div>
             </div>
           </div>
           <div className="values values-future hero-benefits" id="features" aria-label="قيم المكتب">
@@ -78,7 +78,7 @@ export default function PublicHome() {
         <section className="about" id="about">
           <div className="about-orb" aria-hidden="true"><ScaleLogo size={74} /></div>
           <div className="about-copy">
-            <span className="section-eyebrow">عن مكتب ريزونكس</span>
+            <span className="section-eyebrow">عن مكتب {office.shortName}</span>
             <h2>قانونٌ يواكب المستقبل،<br /><em>ويضع الإنسان أولاً.</em></h2>
             <p>{office.name} مكتب أردني يقدم التمثيل والاستشارة في القضايا المدنية والتجارية والجزائية وقضايا الأحوال الشخصية. نعمل بوضوح مع موكلينا، ونبقيهم على اطلاع بسير قضاياهم في كل مرحلة.</p>
             <div className="about-promise"><ShieldCheck size={19} /><span>خطوات واضحة. تواصل مباشر. عناية بكل تفصيل.</span></div>

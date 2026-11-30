@@ -79,11 +79,12 @@ export async function requireUser(allowed?: Role[]) {
 export function withDatabaseAccess<T>(
   user: SafeUser,
   callback: (tx: Prisma.TransactionClient) => Promise<T>,
+  options?: { maxWait?: number; timeout?: number },
 ) {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT set_config('app.user_id', ${user.id}, true), set_config('app.user_role', ${user.role}, true), set_config('app.private_notes', ${String(user.canViewPrivateNotes)}, true), set_config('app.national_id', ${String(user.canViewNationalId)}, true), set_config('app.client_id', ${user.clientId ?? ""}, true)`;
     return callback(tx);
-  });
+  }, options);
 }
 
 export async function logAudit(

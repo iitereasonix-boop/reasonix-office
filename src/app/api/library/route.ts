@@ -68,7 +68,7 @@ async function fromUpload(user: Parameters<typeof aiAllowed>[0], form: FormData)
   const input = meta.safeParse({ title: form.get("title") || file.name.replace(/\.[^.]+$/, ""), reference: form.get("reference") });
   if (!input.success) throw new HttpError("اسم القانون والمرجع الرسمي مطلوبان.");
   const content = Buffer.from(await file.arrayBuffer());
-  const pages = await extractPages(content, file.type, await aiAllowed(user)).catch((error: unknown) => {
+  const pages = await extractPages(content, file.type, await aiAllowed(user), file.name).catch((error: unknown) => {
     console.error(error);
     return [];
   });

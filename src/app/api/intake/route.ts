@@ -45,7 +45,7 @@ export const POST = route(officeRoles, async (user, request) => {
   for (const file of files) {
     if (!ALLOWED_DOCUMENT_TYPES[file.type] || file.size === 0 || file.size > MAX_DOCUMENT_BYTES) throw new HttpError(`الملف «${file.name}» غير مسموح أو كبير الحجم.`);
     const content = Buffer.from(await file.arrayBuffer());
-    const pages = await extractPages(content, file.type, allowAi).catch(() => []);
+    const pages = await extractPages(content, file.type, allowAi, file.name).catch(() => []);
     const text = pages.map((page) => page.text).join("\n");
     let extraction: ReturnType<typeof verifyExtraction> = null;
     let note = allowAi ? "" : "القراءة بالذكاء الاصطناعي غير مفعّلة، أدخل البيانات يدوياً.";

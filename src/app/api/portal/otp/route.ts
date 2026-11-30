@@ -2,6 +2,7 @@ import { createHash, randomInt } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { office } from "@/lib/office";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { clientIp, rateLimit } from "@/lib/api";
@@ -40,7 +41,7 @@ export async function POST(request: NextRequest) {
   const code = String(randomInt(100000, 1000000));
   await withDatabaseAccess(system, (tx) => tx.clientOtp.create({ data: { phone: digitsOnly(client.phone).slice(-9), codeHash: hash(client.phone, code), expiresAt: new Date(Date.now() + TEN_MINUTES) } }));
   if (isWhatsappConfigured()) {
-    await sendWhatsapp(client.phone, { body: `رمز الدخول إلى بوابة مكتب ريزونكس: ${code}\nصالح لعشر دقائق.` }).catch((error: unknown) => console.error("OTP send failed", error));
+    await sendWhatsapp(client.phone, { body: `رمز الدخول إلى بوابة مكتب ${office.shortName}: ${code}\nصالح لعشر دقائق.` }).catch((error: unknown) => console.error("OTP send failed", error));
   } else if (process.env.NODE_ENV !== "production") {
     console.info(`[dev] portal code for ${client.phone}: ${code}`);
   } else {

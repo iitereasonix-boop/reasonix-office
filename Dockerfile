@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim AS build
+FROM node:24-bookworm-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -6,10 +6,13 @@ COPY prisma ./prisma
 RUN npm ci
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
+# NEXT_PUBLIC_ values are fixed at build time; Railway passes service variables as build args.
+ARG NEXT_PUBLIC_OFFICE_SHORT_NAME NEXT_PUBLIC_OFFICE_NAME NEXT_PUBLIC_OFFICE_TAGLINE NEXT_PUBLIC_OFFICE_BRAND NEXT_PUBLIC_OFFICE_APP_NAME
+ARG NEXT_PUBLIC_OFFICE_PHONE NEXT_PUBLIC_OFFICE_WHATSAPP NEXT_PUBLIC_OFFICE_ADDRESS
 RUN npx prisma generate && npx next build
 RUN npm prune --omit=dev
 
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1

@@ -10,6 +10,7 @@ import { mojCaseNumber, proposeDeadline, ruleApplies, type Closure } from "../sr
 import { buildCalendar } from "../src/lib/ics";
 import { hearingDate, verifyExtraction } from "../src/lib/intake";
 import { splitArticles } from "../src/lib/legal";
+import { htmlToText, readWebPage } from "../src/lib/assistant/web";
 import { findConflicts, matchClient, nameSimilarity } from "../src/lib/matching";
 import { normalizeArabic, searchTerms, whatsappNumber } from "../src/lib/text";
 import { digitsOnly, fillTemplate, isStopRequest, validSignature } from "../src/lib/whatsapp";
@@ -297,4 +298,16 @@ test("hours are priced in fils without drift", async () => {
   assert.equal(formatMinutes(95), "1 س 35 د");
   assert.equal(formatMinutes(120), "2 س");
   assert.equal(formatMinutes(15), "15 د");
+});
+
+test("web pages become plain text without scripts", () => {
+  const { title, text } = htmlToText("<html><head><title>قانون &amp; نظام</title><script>steal()</script></head><body><p>المادة&nbsp;1</p><div>نص &#1575;</div></body></html>");
+  assert.equal(title, "قانون & نظام");
+  assert.equal(text, "المادة 1\nنص ا");
+});
+
+test("the page reader never reaches the server's own network", async () => {
+  for (const url of ["http://127.0.0.1:5432", "http://localhost/", "http://169.254.169.254/latest/meta-data", "http://[::1]/", "http://10.0.0.5/", "http://192.168.1.1/", "file:///etc/passwd", "http://user:pass@example.com/"]) {
+    await assert.rejects(readWebPage(url), undefined, url);
+  }
 });

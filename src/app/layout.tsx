@@ -1,15 +1,16 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { RegisterSW, InstallButton } from "@/components/pwa";
+import { office } from "@/lib/office";
 
 export const metadata: Metadata = {
-  title: "مكتب ريزونكس ونهار | محاماة واستشارات قانونية في الأردن",
-  description: "شراكة قانونية تجمع الخبرة الإنسانية مع أدوات المستقبل. احجز استشارتك مع مكتب ريزونكس ونهار للمحاماة والاستشارات القانونية في الأردن.",
+  title: `${office.brand} | محاماة واستشارات قانونية في الأردن`,
+  description: `شراكة قانونية تجمع الخبرة الإنسانية مع أدوات المستقبل. احجز استشارتك مع ${office.brand} للمحاماة والاستشارات القانونية في الأردن.`,
   manifest: "/manifest.webmanifest",
-  applicationName: "ريزونكس ونهار",
+  applicationName: office.appName,
   appleWebApp: {
     capable: true,
-    title: "ريزونكس ونهار",
+    title: office.appName,
     statusBarStyle: "black-translucent",
   },
   icons: {

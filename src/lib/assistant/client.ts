@@ -33,5 +33,6 @@ export const isAssistantConfigured = async () =>
 
 export async function claudeClient() {
   const saved = await savedKey();
-  return saved ? new Anthropic({ apiKey: saved.key }) : new Anthropic();
+  const anthropicKey = saved?.provider === ANTHROPIC || saved?.key.startsWith("sk-ant-") ? saved.key : undefined;
+  return anthropicKey ? new Anthropic({ apiKey: anthropicKey }) : new Anthropic();
 }

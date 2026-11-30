@@ -88,7 +88,7 @@ function Files({ cases }: { cases: CaseOption[] }) {
         <button className="btn btn-gold" onClick={() => setUploading(true)}><Upload size={17} /> رفع مستند</button>
       </div>
       <section className="card">
-        {!data ? <Loader error={error} retry={reload} /> : shown.length === 0 ? <Empty title="لا توجد مستندات" hint="ارفع PDF أو Word أو صورة ليتمكن المساعد من قراءته." /> : (
+        {!data ? <Loader error={error} retry={reload} /> : shown.length === 0 ? <Empty title="لا توجد مستندات" hint="ارفع ملفاً ليحفظه المكتب، وسيقرأ المساعد النصوص والصيغ التي يدعمها." /> : (
           <div className="table-wrap"><table>
             <thead><tr><th>المستند</th><th>القضية</th><th>التصنيف</th><th>الإصدار</th><th>الصفحات</th><th>رُفع بواسطة</th><th>التاريخ</th><th aria-label="إجراءات" /></tr></thead>
             <tbody>{shown.map((document) => (
@@ -123,7 +123,7 @@ function Files({ cases }: { cases: CaseOption[] }) {
               <label><span>عنوان المستند</span><input name="title" placeholder="اسم الملف إن تُرك فارغاً" /></label>
               <label><span>التصنيف</span><select name="category" defaultValue="OTHER">{Object.entries(documentCategories).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
             </>}
-            <label className="wide"><span>الملف * (PDF أو Word أو صورة أو نص، حتى 15 ميغابايت)</span><input name="file" type="file" required accept={DOCUMENT_ACCEPT} /></label>
+            <label className="wide"><span>الملف * (أي نوع ملف، حتى 15 ميغابايت)</span><input name="file" type="file" required accept={DOCUMENT_ACCEPT} /></label>
             {formError && <div className="notice notice-error wide">{formError}</div>}
             <div className="form-actions wide"><button className="btn btn-gold" disabled={busy}>{busy ? "جارٍ الرفع والقراءة..." : "رفع"}</button></div>
           </form>

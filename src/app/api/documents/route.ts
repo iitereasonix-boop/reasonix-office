@@ -3,11 +3,17 @@ import { DocumentCategory } from "@prisma/client";
 import { z } from "zod";
 import { HttpError, officeRoles, parseBody, requireId, route, staffRoles } from "@/lib/api";
 import { logAudit, withDatabaseAccess } from "@/lib/auth";
-import { ALLOWED_DOCUMENT_TYPES, extractPages, MAX_DOCUMENT_BYTES } from "@/lib/documents";
+import { extractPages, MAX_DOCUMENT_BYTES } from "@/lib/documents";
 import { aiAllowed } from "@/lib/settings";
+import { normalizeArabic } from "@/lib/text";
 
 const titleSchema = z.string().trim().min(2).max(200);
-const updateSchema = z.object({ title: titleSchema.optional(), category: z.nativeEnum(DocumentCategory).optional() });
+const updateSchema = z.object({
+  title: titleSchema.optional(),
+  category: z.nativeEnum(DocumentCategory).optional(),
+  page: z.number().int().min(1).max(500).optional(),
+  text: z.string().max(50_000).optional(),
+}).refine((data) => (data.page === undefined) === (data.text === undefined));
 const NOT_SENT_TO_AI = "لم تُقرأ الصورة أو الملف الممسوح لأن القراءة بالذكاء الاصطناعي غير مفعّلة.";
 
 export const GET = route(staffRoles, async (user, request) => {
@@ -50,16 +56,16 @@ export const POST = route(staffRoles, async (user, request) => {
   const caseId = form?.get("caseId");
   const versionOf = form?.get("versionOf");
   if (!(file instanceof File) || typeof caseId !== "string" || !caseId) throw new HttpError("اختر القضية والملف.");
-  if (!ALLOWED_DOCUMENT_TYPES[file.type]) throw new HttpError("الأنواع المسموحة: PDF أو Word أو صورة أو نص.");
   if (file.size === 0 || file.size > MAX_DOCUMENT_BYTES) throw new HttpError("حجم الملف يجب ألا يتجاوز 15 ميغابايت.");
   const title = titleSchema.safeParse(form?.get("title") || file.name.replace(/\.[^.]+$/, ""));
   if (!title.success) throw new HttpError("عنوان المستند غير صالح.");
   const category = z.nativeEnum(DocumentCategory).catch("OTHER").parse(form?.get("category"));
 
   const content = Buffer.from(await file.arrayBuffer());
+  const mimeType = file.type || "application/octet-stream";
   const allowAi = await aiAllowed(user);
   // Extraction can call Claude, so it runs before the transaction opens.
-  const pages = await extractPages(content, file.type, allowAi).catch((error: unknown) => {
+  const pages = await extractPages(content, mimeType, allowAi, file.name).catch((error: unknown) => {
     console.error(error);
     return [];
   });
@@ -82,7 +88,7 @@ export const POST = route(staffRoles, async (user, request) => {
         caseId,
         title: inherited?.title ?? title.data,
         fileName: file.name,
-        mimeType: file.type,
+        mimeType,
         size: file.size,
         content,
         category: inherited?.category ?? category,
@@ -103,13 +109,25 @@ export const POST = route(staffRoles, async (user, request) => {
 
 export const PATCH = route(officeRoles, async (user, request) => {
   const id = requireId(request);
-  const data = await parseBody(request, updateSchema, "راجع بيانات المستند.");
+  const data = await parseBody(request, updateSchema, "Review the document fields.");
+  const { page, text, ...metadata } = data;
   const document = await withDatabaseAccess(user, async (tx) => {
-    const existing = await tx.document.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
-    if (!existing) throw new HttpError("المستند غير موجود.", 404);
-    return tx.document.update({ where: { id }, data, select: { caseId: true } });
+    const existing = await tx.document.findFirst({ where: { id, deletedAt: null }, select: { id: true, caseId: true, pageCount: true } });
+    if (!existing) throw new HttpError("The document is unavailable.", 404);
+    if (page !== undefined && text !== undefined) {
+      const extractedPage = await tx.documentPage.findFirst({ where: { documentId: id, page }, select: { id: true } });
+      if (extractedPage) {
+        await tx.documentPage.update({ where: { id: extractedPage.id }, data: { text, searchText: normalizeArabic(text) } });
+      } else {
+        await tx.documentPage.create({ data: { documentId: id, page, text, searchText: normalizeArabic(text) } });
+      }
+      await tx.document.update({ where: { id }, data: { ...metadata, pageCount: Math.max(existing.pageCount, page), extraction: "READY" } });
+      return { caseId: existing.caseId, pageEdited: page };
+    }
+    const updated = await tx.document.update({ where: { id }, data: metadata, select: { caseId: true } });
+    return { ...updated, pageEdited: undefined };
   });
-  await logAudit(user, "DOCUMENT_UPDATED", "Document", id, { fields: Object.keys(data) }, document.caseId);
+  await logAudit(user, document.pageEdited ? "DOCUMENT_OCR_TEXT_CORRECTED" : "DOCUMENT_UPDATED", "Document", id, document.pageEdited ? { page: document.pageEdited, characters: text?.length ?? 0 } : { fields: Object.keys(metadata) }, document.caseId);
   return { ok: true };
 });
 

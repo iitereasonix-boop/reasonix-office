@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FileText, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FileText, Save, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 export class ApiError extends Error {
@@ -71,9 +71,11 @@ export const roleLabels: Record<string, string> = {
   SENIOR_LAWYER: "المحامي صاحب المكتب", TRAINEE_LAWYER: "محامٍ متدرب", SECRETARY: "سكرتير", CLIENT: "عميل",
 };
 export const caseTypes: Record<string, string> = {
+  OTHER: "غير محدد",
   CRIMINAL: "جزائي", CIVIL: "مدني", COMMERCIAL: "تجاري", PERSONAL_STATUS: "أحوال شخصية", ADMINISTRATIVE: "إداري",
 };
 export const courts: Record<string, string> = {
+  OTHER: "غير محدد",
   FIRST_INSTANCE: "بداية", MAGISTRATES: "صلح", APPEAL: "استئناف", CASSATION: "تمييز",
 };
 export const caseStatuses: Record<string, string> = {
@@ -89,7 +91,7 @@ export const documentCategories: Record<string, string> = {
   PLEADING: "لوائح ومذكرات", EVIDENCE: "بينات", COURT_ORDER: "قرارات المحكمة", CONTRACT: "عقود", POWER_OF_ATTORNEY: "وكالات", CORRESPONDENCE: "مراسلات", OTHER: "أخرى",
 };
 export const updateKinds: Record<string, string> = { ADJOURNMENT: "تأجيل", EXPERT_REQUEST: "طلب خبرة", NOTIFICATION: "تبليغ", DECISION: "قرار", OTHER: "أخرى" };
-export const DOCUMENT_ACCEPT = "application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,image/webp";
+export const DOCUMENT_ACCEPT = "*/*";
 export const money = (value: number | string) => `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(Number(value))} د.أ`;
 
 const inAmman = { timeZone: "Asia/Amman" } as const;
@@ -258,12 +260,37 @@ type Viewed = {
 
 /** Opens at the cited page so a lawyer can check a source in one click. */
 export function DocumentViewer({ id, page, onClose }: { id: string; page?: number; onClose: () => void }) {
-  const { data, error } = useData<{ document: Viewed }>(`/api/documents?id=${id}`);
+  const { data, error, reload } = useData<{ document: Viewed }>(`/api/documents?id=${id}`);
   const [current, setCurrent] = useState(page ?? 1);
+  const [editing, setEditing] = useState(false);
+  const [editedText, setEditedText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState("");
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => body.current?.scrollTo({ top: 0 }), [current]);
   const document = data?.document;
   const shown = document?.pages.find((item) => item.page === current);
+  useEffect(() => {
+    setEditedText(shown?.text ?? "");
+    setEditing(false);
+    setEditError("");
+  }, [document?.id, current, shown?.text]);
+
+  async function savePageText() {
+    if (!document) return;
+    setSaving(true);
+    setEditError("");
+    try {
+      await request(`/api/documents?id=${document.id}`, { method: "PATCH", body: JSON.stringify({ page: current, text: editedText }) });
+      await reload();
+      setEditing(false);
+    } catch (issue) {
+      setEditError(issue instanceof Error ? issue.message : "تعذر حفظ النص المصحح.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <Modal title={document?.title ?? "المستند"} onClose={onClose} wide>
       {!document ? <Loader error={error} /> : (
@@ -275,11 +302,17 @@ export function DocumentViewer({ id, page, onClose }: { id: string; page?: numbe
               <b>صفحة {current} من {document.pageCount || 1}</b>
               <button className="icon-btn" aria-label="الصفحة التالية" disabled={current >= document.pageCount} onClick={() => setCurrent(current + 1)}><ChevronLeft size={17} /></button>
             </span>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => { setEditError(""); setEditing((value) => !value); if (editing) setEditedText(shown?.text ?? ""); }}>{editing ? "إلغاء التعديل" : "تعديل النص"}</button>
             <a className="link-btn" href={`/api/documents/file?id=${document.id}`} target="_blank" rel="noreferrer">الملف الأصلي <ExternalLink size={14} /></a>
           </div>
-          <div className="viewer-page" ref={body}>
-            {shown ? shown.text : "لا يوجد نص مستخرج لهذا المستند. افتح الملف الأصلي للاطلاع عليه."}
-          </div>
+          {editing ? <div className="viewer-edit">
+            <textarea className="ocr-editor" aria-label={`النص المستخرج للصفحة ${current}`} dir="auto" maxLength={50_000} value={editedText} onChange={(event) => setEditedText(event.target.value)} placeholder="اكتب النص المقروء لهذه الصفحة..." />
+            <p className="muted">صحّح الأسماء والأرقام والمواضع التي وضع فيها OCR علامة [unclear]. سيُحدّث هذا النص في البحث والمساعد.</p>
+            {editError && <div className="notice notice-error">{editError}</div>}
+            <button type="button" className="btn btn-gold" disabled={saving} onClick={() => void savePageText()}><Save size={16} /> {saving ? "جارٍ الحفظ..." : "حفظ النص"}</button>
+          </div> : <div className="viewer-page" ref={body}>
+            {shown ? shown.text : "لا يوجد نص مستخرج لهذه الصفحة. يمكنك إدخاله أو تعديل قراءته."}
+          </div>}
         </>
       )}
     </Modal>

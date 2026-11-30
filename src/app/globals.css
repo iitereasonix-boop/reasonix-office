@@ -1526,3 +1526,9 @@ img[src*="hero-"] {
 }
 
 .brand-lockup b { display: inline-flex; align-items: center; }
+
+/* Switch between the office assistant and the general legal research assistant. */
+.assistant-switch { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--surface-2); }
+.assistant-switch a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; }
+.assistant-switch a.active { background: var(--gold); color: #fff; }
+@media (max-width: 720px) { .assistant-switch a { padding: 4px 8px; font-size: 12px; } }

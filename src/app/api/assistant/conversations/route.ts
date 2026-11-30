@@ -8,7 +8,7 @@ export const GET = route(staffRoles, async (user, request) => {
       const conversations = await tx.conversation.findMany({
         orderBy: { updatedAt: "desc" },
         take: 30,
-        select: { id: true, title: true, updatedAt: true, legalCase: { select: { id: true, caseNumber: true } } },
+        select: { id: true, title: true, mode: true, updatedAt: true, legalCase: { select: { id: true, caseNumber: true } } },
       });
       return { conversations };
     }

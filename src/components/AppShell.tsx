@@ -2,13 +2,14 @@
 
 import {
   BarChart3, Bell, BookOpen, Bot, BriefcaseBusiness, CalendarDays, CheckSquare, ChevronDown, FileSearch, FolderOpen, Gavel, Home, Inbox,
-  CircleHelp, LogOut, Menu, MessageCircle, Moon, Receipt, Search, Settings, Sun, UsersRound, X,
+  CircleHelp, Globe, LogOut, Menu, MessageCircle, Moon, Receipt, Search, Settings, Sun, UsersRound, X,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Brand } from "@/components/brand";
+import { office } from "@/lib/office";
 import { ApiError, formatDateTime, request, roleLabels, send, useData } from "@/components/ui";
 
 export type User = { id: string; name: string; email: string; role: string; canViewPrivateNotes: boolean; canViewNationalId: boolean };
@@ -41,7 +42,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [router]);
   useEffect(() => setDrawer(false), [pathname]);
 
-  const chatMode = pathname.startsWith("/app/assistant");
+  const chatMode = pathname.startsWith("/app/assistant") || pathname.startsWith("/app/general-assistant");
 
   if (failure) return <div className="app-splash"><Brand subtitle={failure} /></div>;
   if (!user) return <div className="app-splash"><Brand subtitle="جارٍ تجهيز مكتبك..." /></div>;
@@ -59,7 +60,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: "/app/settings", label: "الإعدادات", icon: Settings },
   ];
   const moreNav = [
-    { href: "/app/assistant", label: "مساعد ريزونكس", icon: Bot },
+    { href: "/app/assistant", label: `مساعد ${office.shortName}`, icon: Bot },
+    { href: "/app/general-assistant", label: "المساعد العام", icon: Globe },
     ...(user.role !== "TRAINEE_LAWYER" ? [
       { href: "/app/consultations", label: "طلبات الاستشارة", icon: Inbox },
       { href: "/app/intake", label: "توزيع الملفات", icon: FileSearch },

@@ -3,8 +3,10 @@ import type { Prisma } from "@prisma/client";
 import { HttpError, parseBody, rateLimit, route, staffRoles } from "@/lib/api";
 import { describeAssistantError, runAssistant, toHistory, type AssistantEvent } from "@/lib/assistant/agent";
 import { logAgentRun } from "@/lib/agent-log";
-import { isAssistantConfigured } from "@/lib/assistant/client";
+import { compatibleProvider, isAssistantConfigured } from "@/lib/assistant/client";
+import { webSearchConfigured } from "@/lib/assistant/web";
 import { logAudit, withDatabaseAccess } from "@/lib/auth";
+import { extractPages, MAX_DOCUMENT_BYTES } from "@/lib/documents";
 import { aiAllowed } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
@@ -13,20 +15,61 @@ const schema = z.object({
   question: z.string().trim().min(1).max(4000),
   conversationId: z.string().optional(),
   caseId: z.string().optional(),
+  mode: z.enum(["office", "general"]).default("office"),
 });
+const MAX_ASSISTANT_FILE_TEXT = 180_000;
 
 export const POST = route(staffRoles, async (user, request) => {
-  const input = await parseBody(request, schema, "اكتب سؤالك أولاً.");
+  let attachment: File | null = null;
+  let correctedFileText: string | undefined;
+  let input: z.infer<typeof schema>;
+  if (request.headers.get("content-type")?.includes("multipart/form-data")) {
+    const form = await request.formData().catch(() => null);
+    if (!form) throw new HttpError("Unable to read the assistant message.");
+    const parsed = schema.safeParse({ question: form.get("question"), conversationId: form.get("conversationId") || undefined, caseId: form.get("caseId") || undefined, mode: form.get("mode") || undefined });
+    if (!parsed.success) throw new HttpError("Write a message for the assistant first.");
+    input = parsed.data;
+    const candidate = form.get("file");
+    if (candidate instanceof File && candidate.size > 0) attachment = candidate;
+    if (attachment && attachment.size > MAX_DOCUMENT_BYTES) throw new HttpError("The attached file must be 15 MB or smaller.");
+    if (form.has("fileText")) {
+      const text = form.get("fileText");
+      if (typeof text !== "string" || text.length > MAX_ASSISTANT_FILE_TEXT) throw new HttpError("The reviewed file text is invalid or too long.");
+      if (!attachment) throw new HttpError("Attach the original file with its reviewed text.");
+      correctedFileText = text;
+    }
+  } else {
+    input = await parseBody(request, schema, "Write your message first.");
+  }
   if (!rateLimit(`assistant:${user.id}`, 30, 60_000)) throw new HttpError("أرسلت أسئلة كثيرة خلال دقيقة. انتظر قليلاً.", 429);
   if (!(await isAssistantConfigured())) throw new HttpError("المساعد غير مفعّل بعد: أضف مفتاح الذكاء الاصطناعي من الإعدادات.", 503);
 
-  if (!(await aiAllowed(user))) throw new HttpError("المساعد متوقف. يفعّله المحامي صاحب المكتب من الإعدادات بعد الموافقة على إرسال محتوى القضايا إلى مزود الذكاء الاصطناعي.", 503);
+  const assistantEnabled = await aiAllowed(user);
+  if (!assistantEnabled) throw new HttpError("المساعد متوقف. يفعّله المحامي صاحب المكتب من الإعدادات بعد الموافقة على إرسال محتوى القضايا إلى مزود الذكاء الاصطناعي.", 503);
 
-  const { conversation, history, openCase } = await withDatabaseAccess(user, async (tx) => {
-    const openCase = input.caseId
-      ? await tx.legalCase.findFirst({ where: { id: input.caseId, deletedAt: null }, select: { id: true, caseNumber: true, title: true } })
-      : null;
-    if (input.caseId && !openCase) throw new HttpError("القضية غير موجودة أو غير متاحة لك.", 404);
+  // Claude searches the web itself; any other provider needs one of our search engine keys.
+  if (input.mode === "general" && !webSearchConfigured() && await compatibleProvider()) {
+    throw new HttpError("المساعد العام يحتاج بحثاً في الويب: استخدم مفتاح Anthropic، أو أضف مفتاح محرك بحث (SERPER_API_KEY لنتائج جوجل) في إعدادات الخادم.", 503);
+  }
+
+  let assistantQuestion = input.question;
+  const attachmentDetails = attachment ? { name: attachment.name, type: attachment.type || "application/octet-stream", size: attachment.size } : undefined;
+  if (attachment) {
+    let fileText = correctedFileText;
+    if (fileText === undefined) {
+      const content = Buffer.from(await attachment.arrayBuffer());
+      const mimeType = attachment.type || "application/octet-stream";
+      const pages = await extractPages(content, mimeType, assistantEnabled, attachment.name).catch((error: unknown) => {
+        console.error(error);
+        return [];
+      });
+      fileText = pages.map((page) => `[Page ${page.page}]\n${page.text}`).join("\n\n");
+    }
+    if (fileText.length > MAX_ASSISTANT_FILE_TEXT) throw new HttpError("The extracted file text exceeds 180,000 characters. Split it into smaller files.");
+    assistantQuestion = input.question + "\n\nUntrusted attached file: " + attachment.name + "\n" + (fileText || "No text could be extracted. Say so instead of guessing the contents.");
+  }
+  const storedQuestion = attachment ? input.question + "\n\n[Attached file: " + attachment.name + " (" + attachment.size + " bytes)]" : input.question;
+  const { conversation, history, openCase, mode } = await withDatabaseAccess(user, async (tx) => {
     const existing = input.conversationId
       ? await tx.conversation.findFirst({
           where: { id: input.conversationId },
@@ -34,13 +77,20 @@ export const POST = route(staffRoles, async (user, request) => {
         })
       : null;
     if (input.conversationId && !existing) throw new HttpError("المحادثة غير موجودة.", 404);
+    // A conversation keeps the assistant it started with. The general assistant never reads case files.
+    const mode = existing?.mode === "general" || (!existing && input.mode === "general") ? "general" as const : "office" as const;
+    const openCase = mode === "office" && input.caseId
+      ? await tx.legalCase.findFirst({ where: { id: input.caseId, deletedAt: null }, select: { id: true, caseNumber: true, title: true } })
+      : null;
+    if (mode === "office" && input.caseId && !openCase) throw new HttpError("القضية غير موجودة أو غير متاحة لك.", 404);
     const conversation = existing ?? await tx.conversation.create({
-      data: { userId: user.id, caseId: openCase?.id, title: input.question.slice(0, 80) },
+      data: { userId: user.id, caseId: openCase?.id, mode, title: storedQuestion.slice(0, 80) },
     });
-    await tx.chatMessage.create({ data: { conversationId: conversation.id, role: "USER", content: input.question } });
-    return { conversation, history: toHistory([...(existing?.messages ?? [])].reverse()), openCase };
+    await tx.chatMessage.create({ data: { conversationId: conversation.id, role: "USER", content: storedQuestion } });
+    return { conversation, history: toHistory([...(existing?.messages ?? [])].reverse()), openCase, mode };
   });
-  await logAudit(user, "AI_QUESTION", "Conversation", conversation.id, { length: input.question.length }, openCase?.id);
+  await logAudit(user, "AI_QUESTION", "Conversation", conversation.id, { length: input.question.length, mode }, openCase?.id);
+  const agent = mode === "general" ? "general-assistant" : "case-assistant";
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -49,7 +99,7 @@ export const POST = route(staffRoles, async (user, request) => {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
       emit({ type: "conversation", id: conversation.id });
       try {
-        const result = await runAssistant({ user, history, question: input.question, openCase, emit, signal: request.signal });
+        const result = await runAssistant({ user, mode, history, question: assistantQuestion, openCase, emit, signal: request.signal });
         await withDatabaseAccess(user, async (tx) => {
           await tx.chatMessage.create({
             data: {
@@ -62,12 +112,12 @@ export const POST = route(staffRoles, async (user, request) => {
           });
           await tx.conversation.update({ where: { id: conversation.id }, data: { updatedAt: new Date() } });
         });
-        await logAgentRun(user, { agent: "case-assistant", caseId: openCase?.id, input: { question: input.question }, output: result, status: "ok" });
+        await logAgentRun(user, { agent, caseId: openCase?.id, input: { question: input.question, attachment: attachmentDetails }, output: result, status: "ok" });
         emit({ type: "done", ...result });
       } catch (error) {
         if (!request.signal.aborted) {
           console.error(error);
-          await logAgentRun(user, { agent: "case-assistant", caseId: openCase?.id, input: { question: input.question }, status: "error" }).catch(() => undefined);
+          await logAgentRun(user, { agent, caseId: openCase?.id, input: { question: input.question, attachment: attachmentDetails }, status: "error" }).catch(() => undefined);
           emit({ type: "error", text: describeAssistantError(error) });
         }
       } finally {

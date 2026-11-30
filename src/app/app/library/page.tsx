@@ -76,7 +76,7 @@ function AddSource({ onClose, onSaved }: { onClose: () => void; onSaved: (notice
           >
             <Upload size={26} />
             <b>{file ? file.name : "اسحب الملف هنا أو اضغط للاختيار"}</b>
-            <span>{file ? size(file.size) : "PDF أو Word (docx) أو صورة أو نص، حتى 15 ميغابايت"}</span>
+            <span>{file ? size(file.size) : "أي نوع ملف، حتى 15 ميغابايت"}</span>
             <input type="file" accept={DOCUMENT_ACCEPT} onChange={(event) => pick(event.target.files?.[0])} />
           </label>
         )}

@@ -1,9 +1,17 @@
 // Public office details. Phone, WhatsApp and address stay empty until the office supplies
 // them; the footer buttons then fall back to the booking form rather than a made-up number.
+// Each office runs its own copy with its own database. These variables name it; the
+// defaults keep the Reasonix office unchanged. NEXT_PUBLIC_ values are baked in at build time.
+const shortName = process.env.NEXT_PUBLIC_OFFICE_SHORT_NAME || "ريزونكس";
+const tagline = process.env.NEXT_PUBLIC_OFFICE_TAGLINE || "للمحاماة والاستشارات القانونية";
+
 export const office = {
-  name: "مكتب ريزونكس للمحاماة والاستشارات القانونية",
-  shortName: "ريزونكس",
-  tagline: "للمحاماة والاستشارات القانونية",
+  name: process.env.NEXT_PUBLIC_OFFICE_NAME || `مكتب ${shortName} ${tagline}`,
+  shortName,
+  // The name in the browser tab and on the installed app icon.
+  brand: process.env.NEXT_PUBLIC_OFFICE_BRAND || "مكتب ريزونكس ونهار",
+  appName: process.env.NEXT_PUBLIC_OFFICE_APP_NAME || "ريزونكس ونهار",
+  tagline,
   slogan: "معك .. نحو عدالة أرقى",
   city: "الأردن",
   phone: process.env.NEXT_PUBLIC_OFFICE_PHONE ?? "",
