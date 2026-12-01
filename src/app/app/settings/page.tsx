@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarSync, ImagePlus, KeyRound, Plus, RotateCcw, ShieldCheck, Trash2, Upload, UserCheck, UserX } from "lucide-react";
+import { CalendarSync, ExternalLink, ImagePlus, KeyRound, Plus, RotateCcw, ShieldCheck, Trash2, Upload, UserCheck, UserX } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { useUser } from "@/components/AppShell";
@@ -48,6 +48,14 @@ export default function SettingsPage() {
         </section>
       </div>
       <CalendarFeed />
+      <section className="card card-pad team-card">
+        <h2>روابط الأنظمة الخارجية</h2>
+        <p className="muted">تفتح الروابط المواقع الرسمية فقط. سجّل الدخول هناك يدوياً أو استخدم مدير كلمات المرور في متصفحك.</p>
+        <div className="head-actions">
+          <a className="btn btn-ghost" href="https://services.moj.gov.jo/login" target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /> بوابة وزارة العدل</a>
+          <a className="btn btn-ghost" href="https://qarark.com/login" target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /> قرارك</a>
+        </div>
+      </section>
       {user.role === "SENIOR_LAWYER" && <Team />}
       {user.role === "SENIOR_LAWYER" && <OfficeControls />}
       {toast && <Toast text={toast} onDone={() => setToast("")} />}
