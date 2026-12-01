@@ -11,10 +11,12 @@
  * تلقائياً في الوضعين الليلي والنهاري، تماماً كما كان الشكل المتجهي يفعل.
  * لا تستبدل هذه الملفات ولا ترسم الشعار يدوياً.
  */
-import { office } from "@/lib/office";
+import { Scale } from "lucide-react";
+import { office, usesReasonixLogo } from "@/lib/office";
 
 /** العلامة وحدها. الاسم محفوظ لأن كل شاشات النظام تستدعيه. */
 export function ScaleLogo({ size = 44 }: { size?: number }) {
+  if (!usesReasonixLogo) return <Scale className="office-mark" size={size} strokeWidth={1.6} role="img" aria-label={`شعار ${office.shortName}`} />;
   return (
     <span
       className="rx-mark"
@@ -27,6 +29,7 @@ export function ScaleLogo({ size = 44 }: { size?: number }) {
 
 /** الاسم ®Reasonix، يتبع حجم الخط المحيط به. */
 export function Wordmark() {
+  if (!usesReasonixLogo) return <span className="office-word">{office.brand}</span>;
   return <span className="rx-word" role="img" aria-label="Reasonix" />;
 }
 

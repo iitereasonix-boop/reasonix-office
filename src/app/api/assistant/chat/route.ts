@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
-import { HttpError, parseBody, rateLimit, route, staffRoles } from "@/lib/api";
+import { HttpError, rateLimit, route, staffRoles } from "@/lib/api";
 import { describeAssistantError, runAssistant, toHistory, type AssistantEvent } from "@/lib/assistant/agent";
 import { logAgentRun } from "@/lib/agent-log";
 import { compatibleProvider, isAssistantConfigured } from "@/lib/assistant/client";
@@ -11,13 +11,23 @@ import { aiAllowed } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
+// Long enough for a pasted contract or judgment; longer texts go in as an attached file.
+const MAX_QUESTION_CHARS = 60_000;
 const schema = z.object({
-  question: z.string().trim().min(1).max(4000),
+  question: z.string().trim().min(1).max(MAX_QUESTION_CHARS),
   conversationId: z.string().optional(),
   caseId: z.string().optional(),
   mode: z.enum(["office", "general"]).default("office"),
 });
 const MAX_ASSISTANT_FILE_TEXT = 180_000;
+
+function questionError(question: unknown) {
+  const length = typeof question === "string" ? question.trim().length : 0;
+  if (length > MAX_QUESTION_CHARS) {
+    return `النص طويل (${length.toLocaleString("en")} حرف)، والحد ${MAX_QUESTION_CHARS.toLocaleString("en")} حرف. أرفقه كملف بزر المشبك، أو قسّمه إلى أجزاء.`;
+  }
+  return length ? "تعذرت قراءة الرسالة. أعد إرسالها." : "اكتب رسالتك للمساعد أولاً.";
+}
 
 export const POST = route(staffRoles, async (user, request) => {
   let attachment: File | null = null;
@@ -25,9 +35,9 @@ export const POST = route(staffRoles, async (user, request) => {
   let input: z.infer<typeof schema>;
   if (request.headers.get("content-type")?.includes("multipart/form-data")) {
     const form = await request.formData().catch(() => null);
-    if (!form) throw new HttpError("Unable to read the assistant message.");
+    if (!form) throw new HttpError("تعذرت قراءة الرسالة. أعد إرسالها.");
     const parsed = schema.safeParse({ question: form.get("question"), conversationId: form.get("conversationId") || undefined, caseId: form.get("caseId") || undefined, mode: form.get("mode") || undefined });
-    if (!parsed.success) throw new HttpError("Write a message for the assistant first.");
+    if (!parsed.success) throw new HttpError(questionError(form.get("question")));
     input = parsed.data;
     const candidate = form.get("file");
     if (candidate instanceof File && candidate.size > 0) attachment = candidate;
@@ -39,7 +49,10 @@ export const POST = route(staffRoles, async (user, request) => {
       correctedFileText = text;
     }
   } else {
-    input = await parseBody(request, schema, "Write your message first.");
+    const body = await request.json().catch(() => null) as { question?: unknown } | null;
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) throw new HttpError(questionError(body?.question));
+    input = parsed.data;
   }
   if (!rateLimit(`assistant:${user.id}`, 30, 60_000)) throw new HttpError("أرسلت أسئلة كثيرة خلال دقيقة. انتظر قليلاً.", 429);
   if (!(await isAssistantConfigured())) throw new HttpError("المساعد غير مفعّل بعد: أضف مفتاح الذكاء الاصطناعي من الإعدادات.", 503);

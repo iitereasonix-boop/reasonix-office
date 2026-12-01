@@ -1532,3 +1532,7 @@ img[src*="hero-"] {
 .assistant-switch a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; }
 .assistant-switch a.active { background: var(--gold); color: #fff; }
 @media (max-width: 720px) { .assistant-switch a { padding: 4px 8px; font-size: 12px; } }
+
+/* Offices other than Reasonix show their own name and a plain scales mark. */
+.office-mark { flex: none; vertical-align: middle; }
+.office-word { font-size: 1.05em; font-weight: 800; line-height: 1.2; white-space: nowrap; }

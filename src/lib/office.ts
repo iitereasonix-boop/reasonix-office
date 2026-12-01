@@ -3,6 +3,8 @@
 // Each office runs its own copy with its own database. These variables name it; the
 // defaults keep the Reasonix office unchanged. NEXT_PUBLIC_ values are baked in at build time.
 const shortName = process.env.NEXT_PUBLIC_OFFICE_SHORT_NAME || "ريزونكس";
+/** The Reasonix logo files belong to Reasonix; any other office shows its name instead. */
+export const usesReasonixLogo = !process.env.NEXT_PUBLIC_OFFICE_SHORT_NAME;
 const tagline = process.env.NEXT_PUBLIC_OFFICE_TAGLINE || "للمحاماة والاستشارات القانونية";
 
 export const office = {
