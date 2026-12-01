@@ -7,6 +7,8 @@ import { assistantTools, cite, generalTools, libraryTools, runTool, toolProgress
 import { office } from "@/lib/office";
 
 const MAX_TOOL_TURNS = 12;
+/** Sent on the last step, with tools turned off, so a model that keeps searching still delivers. */
+const WRAP_UP = "You have used all your research steps. Stop searching and write the complete answer now from the sources you already have, citing them. Say plainly which points you could not verify.";
 
 const SYSTEM_PROMPT = `You are "مساعد ${office.shortName}", the internal assistant of ${office.name}, a law office in Jordan. You help the office's lawyers and staff work on their own case files.
 
@@ -175,6 +177,9 @@ export async function runAssistant(options: RunOptions) {
 
   for (let turn = 0; turn < MAX_TOOL_TURNS; turn += 1) {
     const turnStart = answer.length;
+    const last = turn === MAX_TOOL_TURNS - 1;
+    const lastTurn = messages.at(-1);
+    if (last && lastTurn?.role === "user" && Array.isArray(lastTurn.content)) lastTurn.content.push({ type: "text", text: WRAP_UP });
     const stream = client.beta.messages.stream({
       model: CLAUDE_MODEL,
       max_tokens: 64000,
@@ -187,6 +192,7 @@ export async function runAssistant(options: RunOptions) {
         { type: "text", text: contextNote(user, openCase) },
       ],
       tools: mode === "general" ? [...claudeWebTools, ...libraryTools] : assistantTools,
+      ...(last ? { tool_choice: { type: "none" as const } } : {}),
       messages,
     }, { signal });
     stream.on("streamEvent", (event) => {
@@ -229,7 +235,7 @@ export async function runAssistant(options: RunOptions) {
     }
     const toolCalls = message.content.filter((block): block is Anthropic.Beta.BetaToolUseBlock => block.type === "tool_use");
     if (!toolCalls.length) {
-      const claims = mode === "general" && !nudged ? ungroundedClaims(answer, question, context.sources) : [];
+      const claims = mode === "general" && !nudged && !last ? ungroundedClaims(answer, question, context.sources) : [];
       if (!claims.length) break;
       nudged = true;
       messages.push({ role: "assistant", content: message.content }, { role: "user", content: groundingNudge(claims) });
@@ -274,9 +280,12 @@ async function runCompatible(config: NonNullable<Awaited<ReturnType<typeof compa
   let nudged = false;
 
   for (let turn = 0; turn < MAX_TOOL_TURNS; turn += 1) {
-    const { text, toolCalls } = await chatCompletion(config, messages, { tools, signal });
+    const last = turn === MAX_TOOL_TURNS - 1;
+    const { text, toolCalls } = last
+      ? await chatCompletion(config, [...messages, { role: "user", content: WRAP_UP }], { signal })
+      : await chatCompletion(config, messages, { tools, signal });
     if (!toolCalls.length) {
-      const claims = mode === "general" && !nudged ? ungroundedClaims(text, question, context.sources) : [];
+      const claims = mode === "general" && !nudged && !last ? ungroundedClaims(text, question, context.sources) : [];
       if (claims.length) {
         nudged = true;
         messages.push({ role: "assistant", content: text }, { role: "user", content: groundingNudge(claims) });

@@ -85,6 +85,16 @@ const engines = [
   { name: "Tavily", ready: () => Boolean(envKey("TAVILY_API_KEY")), run: tavily },
 ];
 
+/** Social media and file-sharing copies are never legal sources; the official text is elsewhere. */
+const NOT_SOURCES = /(^|\.)(instagram|facebook|fb|tiktok|twitter|x|youtube|youtu|pinterest|snapchat|linkedin|threads|telegram|t|scribd|slideshare|pdfcoffee|studocu)\.(com|net|be|me|org)$/i;
+const hostname = (url: string) => {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+};
+
 export const webSearchConfigured = () => engines.some((engine) => engine.ready());
 
 /** Tries each configured engine in order, so one outage or used-up quota does not stop the research. */
@@ -93,7 +103,8 @@ export async function searchWeb(query: string) {
   for (const engine of engines.filter((item) => item.ready())) {
     try {
       const results = await engine.run(query);
-      if (results.length) return { engine: engine.name, results };
+      const legal = results.filter((result) => !NOT_SOURCES.test(hostname(result.url)));
+      if (legal.length) return { engine: engine.name, results: legal };
     } catch (error) {
       lastError = error;
       console.error(`Web search via ${engine.name} failed`, error);
