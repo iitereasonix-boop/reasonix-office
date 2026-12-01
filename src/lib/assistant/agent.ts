@@ -104,6 +104,19 @@ function attachWebCitations(content: Anthropic.Beta.BetaContentBlock[], context:
   }).join("");
 }
 
+/**
+ * Legal provisions or figures the answer states that the lawyer did not supply, when nothing in
+ * the answer is tied to a source read this turn. Translations pass, since their numbers come from the request.
+ */
+export function ungroundedClaims(answer: string, question: string, sources: Source[]) {
+  if (verifyCitations(answer, sources).cited.length) return [];
+  const english = [...answer.matchAll(/\b(?:Article|Section|Law No\.?)\s*(\d+)/gi)].map((match) => match[1]).filter((number) => !question.includes(number));
+  return [...new Set([...unverifiedFacts(answer, [question]), ...english])];
+}
+
+const groundingNudge = (claims: string[]) =>
+  `Before this goes to the lawyer: your answer states legal provisions or figures (${claims.join("، ")}) that are not backed by any source you read in this turn. Search for the official text now, read it, and give the complete answer again, citing the source behind each legal statement. Remove, or mark as unverified, anything you cannot find a source for. Do not mention this check.`;
+
 export type AssistantEvent =
   | { type: "status"; text: string }
   | { type: "delta"; text: string }
@@ -115,10 +128,14 @@ type Turn = { role: "user" | "assistant"; content: string };
 
 const stripCitations = (text: string) => text.replace(/\s*\[S\d+\]/g, "");
 
+/** Models writing Arabic sometimes spell a marker as [س١]; it is read as [S1] and checked like any other. */
+const normalizeMarkers = (text: string) =>
+  text.replace(/\[\s*[سS]\s*([0-9٠-٩]+)\s*\]/g, (_, digits: string) => `[S${digits.replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))}]`);
+
 /** Keeps only the markers that match a record a tool really returned this turn. */
 export function verifyCitations(text: string, sources: Source[]) {
   const known = new Set(sources.map((source) => source.id));
-  const clean = text.replace(/\s*\[(S\d+)\]/g, (marker, id: string) => (known.has(id) ? marker : ""));
+  const clean = normalizeMarkers(text).replace(/\s*\[(S\d+)\]/g, (marker, id: string) => (known.has(id) ? marker : ""));
   return { text: clean, cited: sources.filter((source) => clean.includes(`[${source.id}]`)) };
 }
 
@@ -154,6 +171,7 @@ export async function runAssistant(options: RunOptions) {
   const messages: Anthropic.Beta.BetaMessageParam[] = [...history, { role: "user", content: question }];
   let answer = "";
   let parseRetries = 0;
+  let nudged = false;
 
   for (let turn = 0; turn < MAX_TOOL_TURNS; turn += 1) {
     const turnStart = answer.length;
@@ -210,7 +228,16 @@ export async function runAssistant(options: RunOptions) {
       continue;
     }
     const toolCalls = message.content.filter((block): block is Anthropic.Beta.BetaToolUseBlock => block.type === "tool_use");
-    if (!toolCalls.length) break;
+    if (!toolCalls.length) {
+      const claims = mode === "general" && !nudged ? ungroundedClaims(answer, question, context.sources) : [];
+      if (!claims.length) break;
+      nudged = true;
+      messages.push({ role: "assistant", content: message.content }, { role: "user", content: groundingNudge(claims) });
+      answer = "";
+      emit({ type: "replace", text: "" });
+      emit({ type: "status", text: "يتحقق من المصادر…" });
+      continue;
+    }
     if (message.stop_reason === "max_tokens") throw new Error("Tool input truncated at max_tokens");
 
     messages.push({ role: "assistant", content: message.content });
@@ -244,10 +271,18 @@ async function runCompatible(config: NonNullable<Awaited<ReturnType<typeof compa
   const tools = (mode === "general" ? generalTools : assistantTools).map(({ name, description, input_schema }) => ({ type: "function", function: { name, description, parameters: input_schema } }));
   const messages: ChatMessage[] = [{ role: "system", content: `${promptFor(mode, false)}\n\n${contextNote(user, openCase)}` }, ...history, { role: "user", content: question }];
   let answer = "";
+  let nudged = false;
 
   for (let turn = 0; turn < MAX_TOOL_TURNS; turn += 1) {
     const { text, toolCalls } = await chatCompletion(config, messages, { tools, signal });
     if (!toolCalls.length) {
+      const claims = mode === "general" && !nudged ? ungroundedClaims(text, question, context.sources) : [];
+      if (claims.length) {
+        nudged = true;
+        messages.push({ role: "assistant", content: text }, { role: "user", content: groundingNudge(claims) });
+        emit({ type: "status", text: "يتحقق من المصادر…" });
+        continue;
+      }
       answer = text;
       emit({ type: "delta", text });
       break;

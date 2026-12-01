@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { verifyCitations } from "../src/lib/assistant/agent";
+import { ungroundedClaims, verifyCitations } from "../src/lib/assistant/agent";
 import { unverifiedFacts } from "../src/lib/assistant/facts";
 import { candidateProviders, chooseModel, providerById, stripProviderMarkup } from "../src/lib/assistant/providers";
 import { maskId, seal, unseal } from "../src/lib/crypto";
@@ -310,4 +310,18 @@ test("the page reader never reaches the server's own network", async () => {
   for (const url of ["http://127.0.0.1:5432", "http://localhost/", "http://169.254.169.254/latest/meta-data", "http://[::1]/", "http://10.0.0.5/", "http://192.168.1.1/", "file:///etc/passwd", "http://user:pass@example.com/"]) {
     await assert.rejects(readWebPage(url), Error, url);
   }
+});
+
+test("legal claims without a source read this turn are caught, translations are not", () => {
+  const web = [{ id: "S1", kind: "web" as const, label: "قانون العمل", href: "https://example.org/law" }];
+  const question = "ما شروط إنهاء عقد العامل دون إشعار؟";
+  assert.deepEqual(ungroundedClaims("تنص المادة 28 من قانون العمل على حالات الفصل.", question, []), ["28"]);
+  assert.deepEqual(ungroundedClaims("تنص المادة 28 من قانون العمل على حالات الفصل [S1].", question, web), []);
+  const contract = "7. Governing Law. Article 12 applies.";
+  assert.deepEqual(ungroundedClaims("7. القانون الحاكم. تطبق المادة 12.", contract, []), []);
+});
+
+test("citation markers written in Arabic are checked like any other", () => {
+  const web = [{ id: "S1", kind: "web" as const, label: "page" }];
+  assert.equal(verifyCitations("نص [س١] ونص [س7]", web).text, "نص [S1] ونص");
 });

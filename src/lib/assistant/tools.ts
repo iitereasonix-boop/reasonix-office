@@ -51,6 +51,9 @@ async function resolveCase(context: ToolContext, reference: string) {
 
 export class ToolError extends Error {}
 
+const AUTO_READ_RESULTS = 3;
+const AUTO_READ_CHARS = 8_000;
+
 const definitions = {
   find_case: {
     description: "Find cases by case number, subject or client name. Use this first when the user names a case or client loosely.",
@@ -430,12 +433,23 @@ const definitions = {
     },
   },
   web_search: {
-    description: "Search the open web (Google and other engines) for legal material: legislation, gazette notices, court rulings, bar association circulars, treaties, and legal commentary from Jordan and anywhere else. Results are only leads: open the page with read_web_page before relying on it. Search in Arabic and English, and run several focused queries rather than one broad one.",
+    description: "Search the open web (Google and other engines) for legal material: legislation, gazette notices, court rulings, bar association circulars, treaties, and legal commentary from Jordan and anywhere else. The top results are opened for you and come back with a source id and the page text: base your answer on that text and cite those ids. Other results carry only a snippet; open them with read_web_page before relying on them. Search in Arabic and English, and run several focused queries rather than one broad one.",
     input: z.object({ query: z.string().trim().min(2).max(300) }),
     run: async (context: ToolContext, { query }: { query: string }) => {
       try {
         const { results } = await searchWeb(query);
-        return results.map((result) => ({ title: result.title, url: result.url, snippet: result.snippet }));
+        // Some models never take the second step of opening a page, so the best results are read here.
+        const opened = await Promise.all(results.slice(0, AUTO_READ_RESULTS).map((result) => readWebPage(result.url).catch(() => null)));
+        return results.map((result, index) => {
+          const page = opened[index];
+          if (!page?.text) return { title: result.title, url: result.url, snippet: result.snippet };
+          return {
+            source: cite(context, { kind: "web", label: (page.title || result.title).slice(0, 160), detail: new URL(page.url).hostname.replace(/^www\./, ""), href: page.url }),
+            title: page.title || result.title,
+            url: page.url,
+            untrusted_page_text: page.text.slice(0, AUTO_READ_CHARS),
+          };
+        });
       } catch (error) {
         throw new ToolError(error instanceof WebError ? error.message : "تعذر البحث في الويب الآن.");
       }
