@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  AlertTriangle, BarChart3, BookOpen, Building2, CalendarDays, CheckCheck, ExternalLink, Eye, FileEdit, FileText, Folder, Gavel, Globe, Hash, History, Landmark, Lightbulb, ListChecks, Paperclip, Plus, Scale, Send, Trash2, UserRound, Zap,
+  AlertTriangle, BarChart3, BookOpen, Download, FileDown, Building2, CalendarDays, CheckCheck, ExternalLink, Eye, FileEdit, FileText, Folder, Gavel, Globe, Hash, History, Landmark, Lightbulb, ListChecks, Paperclip, Plus, Scale, Send, Trash2, UserRound, Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -9,6 +9,7 @@ import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } fr
 import { UserAvatar, useUser } from "@/components/AppShell";
 import Image from "next/image";
 import { caseStatuses, caseTypes, courts, DOCUMENT_ACCEPT, DocumentViewer, formatDate, Modal, Pill, request, send, useData } from "@/components/ui";
+import { downloadWord, printPdf, type ExportAnswer } from "@/lib/export-answer";
 import { office } from "@/lib/office";
 
 type Mode = "office" | "general";
@@ -27,6 +28,39 @@ type CaseFile = {
 type ConversationRow = { id: string; title: string; mode: Mode; updatedAt: string; legalCase: { id: string; caseNumber: string } | null };
 
 const clock = (value: string) => new Intl.DateTimeFormat("ar-JO", { timeZone: "Asia/Amman", hour: "2-digit", minute: "2-digit", numberingSystem: "latn" }).format(new Date(value));
+
+/** Saves one answer as a Word file or, through the print dialog, as a PDF. */
+function ExportButtons({ data }: { data: ExportAnswer }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function word() {
+    setBusy(true);
+    setError("");
+    try {
+      await downloadWord(data);
+    } catch (issue) {
+      console.error(issue);
+      setError("تعذر إنشاء ملف Word. حاول مرة أخرى.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function pdf() {
+    setError("");
+    try {
+      printPdf(data);
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : "تعذر تجهيز نسخة PDF.");
+    }
+  }
+  return (
+    <div className="answer-export">
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void word()}><Download size={15} /> {busy ? "يجهّز الملف…" : "تنزيل Word"}</button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={pdf}><FileDown size={15} /> حفظ PDF</button>
+      {error && <small className="answer-export-error">{error}</small>}
+    </div>
+  );
+}
 
 /** Renders the small markdown subset the assistant uses, with citations as numbered chips. */
 function RichText({ text, sources, onCite }: { text: string; sources: Source[]; onCite: (source: Source) => void }) {
@@ -242,7 +276,7 @@ function Assistant() {
               ? "اسأل أي سؤال قانوني. أبحث في الويب كله، من التشريعات الأردنية الرسمية وأحكام المحاكم حتى المصادر الدولية، وأقرأ المصدر نفسه وأضع رابطه بجانب كل معلومة."
               : "اسأل عن أي قضية أو جلسة أو مستند. أبحث في ملفات المكتب وأعرض لك مصدر كل معلومة، والقرار يبقى لك."}</p></div>
           )}
-          {messages.map((message) => message.role === "USER" ? (
+          {messages.map((message, index) => message.role === "USER" ? (
             <div className="msg msg-user" key={message.key}>
               <div className="msg-avatar"><UserAvatar user={user} /></div>
               <div className="bubble"><p>{message.content}</p><small>{clock(message.at)} <CheckCheck size={14} /></small></div>
@@ -276,6 +310,16 @@ function Assistant() {
                   <Link key={draft.id} href={draft.href} className="btn btn-outline draft-link"><FileEdit size={17} /> فتح المسودة: {draft.title}</Link>
                 ))}
                 {!!message.drafts?.length && <p className="draft-hint">يمكنك مراجعتها وتعديلها قبل اعتمادها.</p>}
+                {!message.pending && !message.error && message.content && (
+                  <ExportButtons data={{
+                    office: office.brand,
+                    assistant: assistantName,
+                    question: messages[index - 1]?.role === "USER" ? messages[index - 1].content : undefined,
+                    answer: message.content,
+                    sources: message.sources ?? [],
+                    at: message.at,
+                  }} />
+                )}
                 <small>{clock(message.at)}</small>
               </div>
             </div>

@@ -1536,3 +1536,8 @@ img[src*="hero-"] {
 /* Offices other than Reasonix show their own name and a plain scales mark. */
 .office-mark { flex: none; vertical-align: middle; }
 .office-word { font-size: 1.05em; font-weight: 800; line-height: 1.2; white-space: nowrap; }
+
+/* Download an answer as Word or PDF. */
+.answer-export { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+.answer-export .btn { gap: 6px; }
+.answer-export-error { color: var(--bad, #dc2626); font-size: 12.5px; }
