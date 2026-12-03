@@ -6,6 +6,7 @@ import { unverifiedFacts } from "@/lib/assistant/facts";
 import { seal, unseal } from "@/lib/crypto";
 import { normalizeArabic, scoreText, searchTerms, snippet } from "@/lib/text";
 import { readWebPage, searchWeb, WebError } from "@/lib/assistant/web";
+import { caseRows } from "@/lib/cases-excel";
 
 export type Source = {
   id: string;
@@ -17,7 +18,7 @@ export type Source = {
   href?: string;
 };
 
-export type DraftRef = { id: string; title: string; href: string };
+export type DraftRef = { id: string; title: string; href: string; kind?: "draft" | "file" };
 
 export type ToolContext = { user: SafeUser; sources: Source[]; drafts: DraftRef[]; evidence: string[] };
 
@@ -400,6 +401,33 @@ const definitions = {
       };
     },
   },
+  export_cases_excel: {
+    description: "Make an Excel (.xlsx) file of the office cases for the user to download: one row per case with the case name, case number, client, opposing party, case type, court location, next hearing date, judge, latest update and status. Call it whenever the user asks for an Excel, spreadsheet or table file of cases or clients. Optional filters: status (OPEN, IN_PROGRESS, ON_HOLD, CLOSED), client_name, and words to match in any column. include_clients_without_cases adds clients who have no case yet. Then tell the user, in Arabic, how many rows it holds and that the download button is under your answer; do not write the table out yourself.",
+    input: z.object({
+      status: z.nativeEnum(CaseStatus).optional(),
+      client_name: z.string().trim().max(120).optional(),
+      words: z.string().trim().max(120).optional(),
+      include_clients_without_cases: z.boolean().optional(),
+    }),
+    run: async (context: ToolContext, input: { status?: CaseStatus; client_name?: string; words?: string; include_clients_without_cases?: boolean }) => {
+      if (context.user.deniedSections.includes("excel")) throw new ToolError("ليست لدى هذا المستخدم صلاحية تصدير ملفات إكسل.");
+      let clientId: string | undefined;
+      if (input.client_name) {
+        const wanted = normalizeArabic(input.client_name);
+        const clients = await db(context, (tx) => tx.client.findMany({ where: { deletedAt: null }, select: { id: true, name: true } }));
+        const match = clients.find((client) => normalizeArabic(client.name) === wanted) ?? clients.find((client) => normalizeArabic(client.name).includes(wanted));
+        if (!match) throw new ToolError(`لا يوجد عميل باسم «${input.client_name}».`);
+        clientId = match.id;
+      }
+      const filter = { status: input.status, clientId, query: input.words, includeClientsWithoutCases: input.include_clients_without_cases };
+      const rows = await caseRows(context.user, filter);
+      const params = new URLSearchParams(Object.entries({
+        status: input.status, clientId, q: input.words, scope: input.include_clients_without_cases ? "clients" : undefined,
+      }).filter((entry): entry is [string, string] => !!entry[1]));
+      context.drafts.push({ id: randomUUID(), title: `ملف إكسل (${rows.length} صف)`, href: `/api/cases/export?${params}`, kind: "file" });
+      return { rows: rows.length, columns: ["اسم القضية", "رقم القضية", "الموكل", "الخصم", "نوع القضية", "موقع المحكمة", "موعد الجلسة القادمة", "القاضي", "آخر تحديث", "الحالة"], download: "a download button appears under the answer" };
+    },
+  },
   save_legal_draft: {
     description: "Save a memo, letter, notice or report as a draft for the lawyer to review. Call it only when the user asked for a draft. Nothing is filed or sent. The body may carry [S#] citation markers.",
     input: z.object({
@@ -520,7 +548,8 @@ export const generalTools = GENERAL_TOOLS.map(describeTool);
 export const libraryTools = (["search_legal_texts"] as ToolName[]).map(describeTool);
 
 export const toolProgress: Record<string, string> = {
-  create_case_batch: "Creating case files and clients…",
+  create_case_batch: "ينشئ ملفات القضايا والعملاء…",
+  export_cases_excel: "يجهّز ملف الإكسل…",
   find_case: "يبحث عن القضية…",
   get_case_file: "يقرأ ملف القضية…",
   list_hearings: "يراجع سجل الجلسات…",

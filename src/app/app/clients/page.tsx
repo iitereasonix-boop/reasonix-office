@@ -4,6 +4,7 @@ import { Eye, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useUser } from "@/components/AppShell";
+import { ExcelButton } from "@/components/excel-button";
 import { Confirm, Empty, FormModal, Loader, PageHead, Pill, request, send, useData, type Field } from "@/components/ui";
 import { normalizeArabic } from "@/lib/text";
 
@@ -42,7 +43,7 @@ function Clients() {
 
   return (
     <>
-      <PageHead title="العملاء" subtitle="بيانات العملاء والقضايا المرتبطة بهم." action={canEdit && <button className="btn btn-gold" onClick={() => setEditing("new")}><Plus size={17} /> إضافة عميل</button>} />
+      <PageHead title="العملاء" subtitle="بيانات العملاء والقضايا المرتبطة بهم." action={<div className="head-actions"><ExcelButton params={{ scope: "clients" }} />{canEdit && <button className="btn btn-gold" onClick={() => setEditing("new")}><Plus size={17} /> إضافة عميل</button>}</div>} />
       <div className="filters"><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="ابحث بالاسم أو الهاتف..." aria-label="بحث في العملاء" /></div>
       {failure && <div className="notice notice-error">{failure}</div>}
       <section className="card">

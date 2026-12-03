@@ -16,6 +16,10 @@ import { normalizeArabic, searchTerms, whatsappNumber } from "../src/lib/text";
 import { digitsOnly, fillTemplate, isStopRequest, validSignature } from "../src/lib/whatsapp";
 import { detectOfficePhotoMimeType } from "../src/lib/office-photo";
 import { officialArticleText } from "../src/lib/legal";
+import { buildWorkbook, CASE_COLUMNS } from "../src/lib/cases-excel";
+import { binaryText, extractPages } from "../src/lib/documents";
+import { deniedApi, deniedPage } from "../src/lib/permissions";
+import JSZip from "jszip";
 
 const rule = { id: "r1", name: "قاعدة اختبار", days: 30, base: "NOTIFICATION" as const, legalBasis: "سند اختبار" };
 const decided = new Date("2026-10-01T06:00:00Z");
@@ -324,4 +328,50 @@ test("legal claims without a source read this turn are caught, translations are 
 test("citation markers written in Arabic are checked like any other", () => {
   const web = [{ id: "S1", kind: "web" as const, label: "page" }];
   assert.equal(verifyCitations("نص [س١] ونص [س7]", web).text, "نص [S1] ونص");
+});
+
+test("the cases Excel file opens as a right-to-left sheet with every column", async () => {
+  const file = await buildWorkbook("القضايا", CASE_COLUMNS, [["مطالبة مالية", "2025/123", "أحمد علي", "شركة <النور> & أبناؤه", "مدني", "بداية - عمان", "2026/12/10 09:00", "القاضي سامي", "2026/12/01: تأجيل", "نشطة"]]);
+  const zip = await JSZip.loadAsync(file);
+  const sheet = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
+  assert.match(sheet, /rightToLeft="1"/);
+  assert.match(sheet, /&lt;النور&gt; &amp;/);
+  const [page] = await extractPages(file, "", false, "cases.xlsx");
+  assert.match(page.text, /رقم القضية/);
+  assert.match(page.text, /القاضي سامي/);
+  assert.equal(page.text.split("\n").length, 2);
+});
+
+test("old binary Word files give back their Arabic text", () => {
+  const noise = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0xff, 0x13]);
+  const content = Buffer.concat([noise, Buffer.from("لائحة دعوى مطالبة مالية أمام محكمة بداية عمان", "utf16le"), noise]);
+  assert.match(binaryText(content), /لائحة دعوى مطالبة مالية/);
+});
+
+test("OpenDocument, e-mail and RTF files are read", async () => {
+  const odt = new JSZip();
+  odt.file("content.xml", '<office:document-content><office:body><office:text><text:p>بسم الله</text:p><text:p>وكالة<text:s/>عامة</text:p></office:text></office:body></office:document-content>');
+  const [odtPage] = await extractPages(await odt.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }), "", false, "a.odt");
+  assert.equal(odtPage.text, "بسم الله\nوكالة عامة");
+
+  const body = Buffer.from("موعد الجلسة القادمة", "utf8").toString("base64");
+  const eml = `From: =?UTF-8?B?${Buffer.from("المحكمة").toString("base64")}?= <c@court.jo>\r\nSubject: test\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${body}\r\n`;
+  const [mail] = await extractPages(Buffer.from(eml, "latin1"), "", false, "m.eml");
+  assert.match(mail.text, /From: المحكمة/);
+  assert.match(mail.text, /موعد الجلسة القادمة/);
+
+  const rtf = String.raw`{\rtf1\ansi\ansicpg1256{\fonttbl{\f0 Arial;}}\f0 \'e3\'cd\'df\'e3\'c9\par \u1593?\u1605?\u1575?\u1606?}`;
+  const [rtfPage] = await extractPages(Buffer.from(rtf, "latin1"), "", false, "x.rtf");
+  assert.match(rtfPage.text, /محكمة/);
+  assert.match(rtfPage.text, /عمان/);
+});
+
+test("closed sections block their pages and API calls", () => {
+  assert.equal(deniedPage(["billing"], "/app/billing")?.key, "billing");
+  assert.equal(deniedPage(["billing"], "/app/cases"), undefined);
+  assert.equal(deniedApi(["excel"], "/api/cases/export", "GET")?.key, "excel");
+  assert.equal(deniedApi(["cases"], "/api/cases", "GET"), undefined);
+  assert.equal(deniedApi(["cases"], "/api/cases", "POST")?.key, "cases");
+  assert.equal(deniedApi(["reports"], "/api/reports/x", "GET")?.key, "reports");
+  assert.equal(deniedApi([], "/api/reports", "GET"), undefined);
 });

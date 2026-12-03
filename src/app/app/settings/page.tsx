@@ -7,6 +7,7 @@ import { useUser } from "@/components/AppShell";
 import { actionLabel } from "@/components/case-status";
 import { caseTypes, courts, formatDateTime, FormFields, FormModal, Loader, Modal, PageHead, Pill, request, roleLabels, send, Toast, useData, type Field } from "@/components/ui";
 import { OFFICE_PHOTO_MAX_BYTES, OFFICE_PHOTO_MIME_TYPES } from "@/lib/office-photo";
+import { SECTIONS } from "@/lib/permissions";
 
 const profileFields = (name: string): Field[] => [{ name: "name", label: "الاسم المعروض", required: true, defaultValue: name, wide: true }];
 const passwordFields: Field[] = [
@@ -445,44 +446,155 @@ function AgentView({ onClose }: { onClose: () => void }) {
   );
 }
 
+type Member = { id: string; name: string; email: string; role: string; active: boolean; deniedSections: string[]; canViewPrivateNotes: boolean; canViewNationalId: boolean };
+type Permissions = { deniedSections: string[]; canViewPrivateNotes: boolean; canViewNationalId: boolean };
+
+const roleOptions = ["SENIOR_LAWYER", "TRAINEE_LAWYER", "SECRETARY"] as const;
+
+/** Checkboxes for what one employee may open and see. A ticked box means allowed. */
+function PermissionPicker({ value, onChange }: { value: Permissions; onChange: (next: Permissions) => void }) {
+  const toggle = (key: string) => onChange({
+    ...value,
+    deniedSections: value.deniedSections.includes(key) ? value.deniedSections.filter((item) => item !== key) : [...value.deniedSections, key],
+  });
+  const allOpen = value.deniedSections.length === 0;
+  return (
+    <div className="perm-picker">
+      <div className="perm-head">
+        <b>الأقسام المسموحة</b>
+        <button type="button" className="link-btn" onClick={() => onChange({ ...value, deniedSections: allOpen ? SECTIONS.map((section) => section.key) : [] })}>
+          {allOpen ? "إلغاء الكل" : "السماح بالكل"}
+        </button>
+      </div>
+      <div className="perm-grid">
+        {SECTIONS.map((section) => (
+          <label key={section.key} className="perm-item">
+            <input type="checkbox" checked={!value.deniedSections.includes(section.key)} onChange={() => toggle(section.key)} />
+            <span>{section.label}</span>
+          </label>
+        ))}
+      </div>
+      <b className="perm-sub">البيانات الحساسة</b>
+      <div className="perm-grid">
+        <label className="perm-item"><input type="checkbox" checked={value.canViewPrivateNotes} onChange={(event) => onChange({ ...value, canViewPrivateNotes: event.target.checked })} /><span>رؤية الملاحظات الخاصة بالقضايا</span></label>
+        <label className="perm-item"><input type="checkbox" checked={value.canViewNationalId} onChange={(event) => onChange({ ...value, canViewNationalId: event.target.checked })} /><span>رؤية الأرقام الوطنية للعملاء</span></label>
+      </div>
+    </div>
+  );
+}
+
+function AddMember({ onClose, onDone }: { onClose: () => void; onDone: () => Promise<void> }) {
+  const [role, setRole] = useState<string>("TRAINEE_LAWYER");
+  const [permissions, setPermissions] = useState<Permissions>({ deniedSections: [], canViewPrivateNotes: false, canViewNationalId: false });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      await send("/api/team", "POST", { name: form.get("name"), email: form.get("email"), password: form.get("password"), role, permissions });
+      await onDone();
+      onClose();
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : "تعذر إنشاء الحساب.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="إضافة موظف" onClose={onClose} wide>
+      <form className="form-grid" onSubmit={submit}>
+        <label><span>الاسم *</span><input name="name" required minLength={2} /></label>
+        <label><span>البريد الإلكتروني *</span><input name="email" type="email" required dir="ltr" /></label>
+        <label><span>كلمة مرور مؤقتة (10 محارف على الأقل) *</span><input name="password" type="password" required minLength={10} dir="ltr" autoComplete="new-password" /></label>
+        <label><span>الدور *</span>
+          <select value={role} onChange={(event) => {
+            setRole(event.target.value);
+            const senior = event.target.value === "SENIOR_LAWYER";
+            setPermissions((current) => ({ ...current, canViewPrivateNotes: senior, canViewNationalId: senior }));
+          }}>
+            {roleOptions.map((option) => <option key={option} value={option}>{roleLabels[option]}</option>)}
+          </select>
+        </label>
+        <div className="wide"><PermissionPicker value={permissions} onChange={setPermissions} /></div>
+        {error && <div className="notice notice-error wide">{error}</div>}
+        <div className="form-actions wide">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>إلغاء</button>
+          <button className="btn btn-gold" disabled={busy}>{busy ? "جارٍ الإنشاء..." : "إنشاء الحساب"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function EditPermissions({ member, onClose, onDone }: { member: Member; onClose: () => void; onDone: () => Promise<void> }) {
+  const [role, setRole] = useState(member.role);
+  const [permissions, setPermissions] = useState<Permissions>({ deniedSections: member.deniedSections, canViewPrivateNotes: member.canViewPrivateNotes, canViewNationalId: member.canViewNationalId });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      if (role !== member.role) await send(`/api/team?id=${member.id}`, "PATCH", { role });
+      await send(`/api/team?id=${member.id}`, "PATCH", { permissions });
+      await onDone();
+      onClose();
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : "تعذر حفظ الصلاحيات.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={`صلاحيات ${member.name}`} onClose={onClose} wide>
+      <label className="perm-role"><span>الدور</span>
+        <select value={role} onChange={(event) => setRole(event.target.value)}>
+          {roleOptions.map((option) => <option key={option} value={option}>{roleLabels[option]}</option>)}
+        </select>
+      </label>
+      {role !== member.role && <p className="draft-hint">تغيير الدور يسجّل خروج الموظف من أجهزته ليدخل بالصلاحيات الجديدة.</p>}
+      <PermissionPicker value={permissions} onChange={setPermissions} />
+      {error && <div className="notice notice-error">{error}</div>}
+      <div className="form-actions">
+        <button type="button" className="btn btn-ghost" onClick={onClose}>إلغاء</button>
+        <button type="button" className="btn btn-gold" disabled={busy} onClick={() => void save()}>{busy ? "جارٍ الحفظ..." : "حفظ الصلاحيات"}</button>
+      </div>
+    </Modal>
+  );
+}
+
 function Team() {
   const user = useUser();
-  const { data, error, reload } = useData<{ staff: { id: string; name: string; email: string; role: string; active: boolean }[] }>("/api/team?all=1");
+  const { data, error, reload } = useData<{ staff: Member[] }>("/api/team?all=1");
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Member | null>(null);
   const [resetting, setResetting] = useState<{ id: string; name: string } | null>(null);
   const [toast, setToast] = useState("");
   return (
     <section className="card team-card">
-      <header className="card-head"><h2>فريق المكتب</h2><button className="link-btn" onClick={() => setAdding(true)}><Plus size={16} /> إضافة موظف</button></header>
+      <header className="card-head"><h2>فريق المكتب والصلاحيات</h2><button className="link-btn" onClick={() => setAdding(true)}><Plus size={16} /> إضافة موظف</button></header>
       {!data ? <Loader error={error} retry={reload} /> : (
-        <ul className="rows">{data.staff.map((member) => (
+        <ul className="rows team-rows">{data.staff.map((member) => (
           <li key={member.id}>
-            <span>{member.name}<small>{member.email} · {roleLabels[member.role]}</small></span>
+            <span>{member.name}<small>{member.email} · {roleLabels[member.role]}{member.deniedSections.length ? ` · ${member.deniedSections.length} أقسام مغلقة` : ""}</small></span>
             {!member.active && <Pill>معطّل</Pill>}
             {member.id !== user.id && (
-              <button className="btn btn-ghost btn-sm" onClick={() => setResetting(member)}><KeyRound size={15} /> كلمة المرور</button>
-            )}
-            {member.id !== user.id && (
-              <button className="btn btn-ghost btn-sm" onClick={async () => { await send(`/api/team?id=${member.id}`, "PATCH", { active: !member.active }); await reload(); }}>
-                {member.active ? <><UserX size={15} /> تعطيل</> : <><UserCheck size={15} /> تفعيل</>}
-              </button>
+              <div className="row-actions">
+                <button className="btn btn-ghost btn-sm" onClick={() => setEditing(member)}><ShieldCheck size={15} /> الصلاحيات</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setResetting(member)}><KeyRound size={15} /> كلمة المرور</button>
+                <button className="btn btn-ghost btn-sm" onClick={async () => { await send(`/api/team?id=${member.id}`, "PATCH", { active: !member.active }); await reload(); }}>
+                  {member.active ? <><UserX size={15} /> تعطيل</> : <><UserCheck size={15} /> تفعيل</>}
+                </button>
+              </div>
             )}
           </li>
         ))}</ul>
       )}
-      {adding && (
-        <FormModal
-          title="إضافة موظف"
-          fields={[
-            { name: "name", label: "الاسم", required: true },
-            { name: "email", label: "البريد الإلكتروني", type: "email", required: true, dir: "ltr" },
-            { name: "password", label: "كلمة مرور مؤقتة (10 محارف على الأقل)", type: "password", required: true, dir: "ltr" },
-            { name: "role", label: "الدور", type: "select", required: true, defaultValue: "TRAINEE_LAWYER", options: [["SENIOR_LAWYER", roleLabels.SENIOR_LAWYER], ["TRAINEE_LAWYER", roleLabels.TRAINEE_LAWYER], ["SECRETARY", roleLabels.SECRETARY]] },
-          ]}
-          onClose={() => setAdding(false)}
-          onSubmit={async (values) => { await send("/api/team", "POST", values); await reload(); }}
-        />
-      )}
+      {adding && <AddMember onClose={() => setAdding(false)} onDone={async () => { await reload(); setToast("أُنشئ الحساب بالصلاحيات المختارة"); }} />}
+      {editing && <EditPermissions member={editing} onClose={() => setEditing(null)} onDone={async () => { await reload(); setToast(`حُفظت صلاحيات ${editing.name}`); }} />}
       {resetting && (
         <FormModal
           title={`كلمة مرور جديدة لـ ${resetting.name}`}

@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
   if (token) {
     const owner = await prisma.user.findUnique({
       where: { calendarToken: token },
-      select: { id: true, name: true, email: true, role: true, canViewPrivateNotes: true, canViewNationalId: true, active: true },
+      select: { id: true, name: true, email: true, role: true, canViewPrivateNotes: true, canViewNationalId: true, deniedSections: true, active: true },
     });
     if (!owner?.active || owner.role === "CLIENT") return NextResponse.json({ error: "رابط غير صالح." }, { status: 404 });
     return feed(owner);

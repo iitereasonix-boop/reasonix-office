@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  AlertTriangle, BarChart3, BookOpen, Download, FileDown, Building2, CalendarDays, CheckCheck, ExternalLink, Eye, FileEdit, FileText, Folder, Gavel, Globe, Hash, History, Landmark, Lightbulb, ListChecks, Paperclip, Plus, Scale, Send, Trash2, UserRound, Zap,
+  AlertTriangle, BarChart3, BookOpen, Download, FileDown, FileSpreadsheet, Building2, CalendarDays, CheckCheck, ExternalLink, Eye, FileEdit, FileText, Folder, Gavel, Globe, Hash, History, Landmark, Lightbulb, ListChecks, Paperclip, Plus, Scale, Send, Trash2, UserRound, Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -16,7 +16,7 @@ type Mode = "office" | "general";
 const assistantPath = (mode: Mode) => (mode === "general" ? "/app/general-assistant" : "/app/assistant");
 
 type Source = { id: string; kind: string; label: string; detail?: string; documentId?: string; page?: number; href?: string };
-type DraftRef = { id: string; title: string; href: string };
+type DraftRef = { id: string; title: string; href: string; kind?: "draft" | "file" };
 type Message = { key: string; role: "USER" | "ASSISTANT"; content: string; sources?: Source[]; drafts?: DraftRef[]; warnings?: string[]; status?: string; error?: boolean; at: string; pending?: boolean };
 type CaseOption = { id: string; caseNumber: string; title: string };
 type CaseFile = {
@@ -306,10 +306,12 @@ function Assistant() {
                 {!!message.warnings?.length && (
                   <p className="no-source"><AlertTriangle size={14} /> لم تُطابق هذه القيم أي سجل، تحقق منها: {message.warnings.join("، ")}</p>
                 )}
-                {message.drafts?.map((draft) => (
+                {message.drafts?.map((draft) => draft.kind === "file" || draft.href.startsWith("/api/") ? (
+                  <a key={draft.id} href={draft.href} download className="btn btn-gold draft-link"><FileSpreadsheet size={17} /> تنزيل {draft.title}</a>
+                ) : (
                   <Link key={draft.id} href={draft.href} className="btn btn-outline draft-link"><FileEdit size={17} /> فتح المسودة: {draft.title}</Link>
                 ))}
-                {!!message.drafts?.length && <p className="draft-hint">يمكنك مراجعتها وتعديلها قبل اعتمادها.</p>}
+                {!!message.drafts?.some((draft) => draft.kind !== "file" && !draft.href.startsWith("/api/")) && <p className="draft-hint">يمكنك مراجعتها وتعديلها قبل اعتمادها.</p>}
                 {!message.pending && !message.error && message.content && (
                   <ExportButtons data={{
                     office: office.brand,

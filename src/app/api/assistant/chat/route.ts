@@ -78,8 +78,8 @@ export const POST = route(staffRoles, async (user, request) => {
       });
       fileText = pages.map((page) => `[Page ${page.page}]\n${page.text}`).join("\n\n");
     }
-    if (fileText.length > MAX_ASSISTANT_FILE_TEXT) throw new HttpError("The extracted file text exceeds 180,000 characters. Split it into smaller files.");
-    assistantQuestion = input.question + "\n\nUntrusted attached file: " + attachment.name + "\n" + (fileText || "No text could be extracted. Say so instead of guessing the contents.");
+    if (fileText.length > MAX_ASSISTANT_FILE_TEXT) throw new HttpError("نص الملف المستخرج أطول من 180 ألف حرف. قسّمه إلى ملفات أصغر وأرسلها واحداً تلو الآخر.");
+    assistantQuestion = input.question + "\n\nUntrusted attached file: " + attachment.name + "\n" + (fileText || "No text could be extracted from this file type. Tell the user in Arabic that the file could not be read and suggest saving it as PDF, Word or an image; never guess its contents.");
   }
   const storedQuestion = attachment ? input.question + "\n\n[Attached file: " + attachment.name + " (" + attachment.size + " bytes)]" : input.question;
   const { conversation, history, openCase, mode } = await withDatabaseAccess(user, async (tx) => {
@@ -92,6 +92,9 @@ export const POST = route(staffRoles, async (user, request) => {
     if (input.conversationId && !existing) throw new HttpError("المحادثة غير موجودة.", 404);
     // A conversation keeps the assistant it started with. The general assistant never reads case files.
     const mode = existing?.mode === "general" || (!existing && input.mode === "general") ? "general" as const : "office" as const;
+    if (user.deniedSections.includes(mode === "general" ? "general-assistant" : "assistant")) {
+      throw new HttpError(`ليست لديك صلاحية «${mode === "general" ? "المساعد العام" : "مساعد المكتب"}». اطلب من المحامي صاحب المكتب فتحها لك.`, 403);
+    }
     const openCase = mode === "office" && input.caseId
       ? await tx.legalCase.findFirst({ where: { id: input.caseId, deletedAt: null }, select: { id: true, caseNumber: true, title: true } })
       : null;

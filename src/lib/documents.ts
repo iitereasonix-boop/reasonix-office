@@ -4,6 +4,7 @@ import { inflateRawSync } from "node:zlib";
 import { z } from "zod";
 import { CLAUDE_MODEL, claudeClient, compatibleProvider } from "@/lib/assistant/client";
 import { chatCompletion } from "@/lib/assistant/providers";
+import { htmlToText } from "@/lib/assistant/web";
 import { normalizeArabic } from "@/lib/text";
 
 export const MAX_DOCUMENT_BYTES = 15 * 1024 * 1024;
@@ -20,6 +21,19 @@ export const ALLOWED_DOCUMENT_TYPES: Record<string, string> = {
   "image/png": "png",
   "image/webp": "webp",
   "application/zip": "zip",
+  "image/gif": "gif",
+  "application/msword": "doc",
+  "application/vnd.ms-excel": "xls",
+  "application/vnd.ms-powerpoint": "ppt",
+  "application/vnd.oasis.opendocument.text": "odt",
+  "application/vnd.oasis.opendocument.spreadsheet": "ods",
+  "application/vnd.oasis.opendocument.presentation": "odp",
+  "application/rtf": "rtf",
+  "text/rtf": "rtf",
+  "text/html": "html",
+  "text/markdown": "md",
+  "message/rfc822": "eml",
+  "application/vnd.ms-outlook": "msg",
 };
 export const DOCUMENT_ACCEPT = Object.keys(ALLOWED_DOCUMENT_TYPES).join(",");
 const WORD_SECTION_CHARS = 3000;
@@ -40,8 +54,15 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  zip: "application/zip", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
+  zip: "application/zip", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif",
+  doc: "application/msword", dot: "application/msword", xls: "application/vnd.ms-excel", ppt: "application/vnd.ms-powerpoint",
+  msg: "application/vnd.ms-outlook", eml: "message/rfc822",
+  odt: "application/vnd.oasis.opendocument.text", ods: "application/vnd.oasis.opendocument.spreadsheet", odp: "application/vnd.oasis.opendocument.presentation",
+  docm: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", dotx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsm: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", pptm: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 };
+
+const LEGACY_OFFICE = new Set(["doc", "dot", "xls", "ppt", "msg"]);
 
 function extensionOf(fileName: string) {
   return fileName.split(/[?#]/, 1)[0].split(".").pop()?.toLowerCase() ?? "";
@@ -133,6 +154,129 @@ function pptxText(content: Buffer) {
     .join("\n");
 }
 
+/** OpenDocument (LibreOffice) text, sheets and slides keep their content in content.xml. */
+function odfText(content: Buffer) {
+  const xml = zipEntries(content).get("content.xml")?.toString("utf8") ?? "";
+  let slide = 0;
+  return decodeXml(xml
+    .replace(/<draw:page\b[^>]*>/g, () => `\nSlide ${++slide}: `)
+    .replace(/<text:tab\/>/g, "\t")
+    .replace(/<text:line-break\/>/g, "\n")
+    .replace(/<text:s(?: text:c="(\d+)")?\/>/g, (_match, count?: string) => " ".repeat(Number(count ?? 1)))
+    .replace(/<\/table:table-cell>/g, "\t")
+    .replace(/<\/(?:text:p|text:h|table:table-row|text:list-item)>/g, "\n")
+    .replace(/<[^>]+>/g, ""))
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+const READABLE = /[\u0009\u000a\u000d\u0020-\u007e\u00a0-\u024f\u0600-\u06ff\u0750-\u077f\u2000-\u206f\ufb50-\ufdff\ufe70-\ufeff]/;
+
+/**
+ * Old binary Office files (.doc, .xls, .ppt, Outlook .msg) have no free parser here, but they store
+ * their text as UTF-16 runs, Arabic included. Those runs are recovered; layout and tables are lost.
+ */
+export function binaryText(content: Buffer) {
+  const keep = (run: string) => {
+    const text = run.replace(/\r/g, "\n").replace(/[ \t]+/g, " ").trim();
+    const arabic = (text.match(/[\u0600-\u06ff]/g) ?? []).length;
+    const words = text.match(/[A-Za-z]{2,}/g) ?? [];
+    return arabic >= 2 || words.length >= 3 ? text : "";
+  };
+  let best: string[] = [];
+  for (const start of [0, 1]) {
+    const runs: string[] = [];
+    let current = "";
+    for (let index = start; index + 1 < content.length; index += 2) {
+      const char = String.fromCharCode(content.readUInt16LE(index));
+      if (READABLE.test(char)) {
+        current += char;
+        continue;
+      }
+      if (current.length >= 4) runs.push(keep(current));
+      current = "";
+    }
+    if (current.length >= 4) runs.push(keep(current));
+    const kept = runs.filter(Boolean);
+    if (kept.join("").length > best.join("").length) best = kept;
+  }
+  // Pre-2000 English files store single-byte text instead.
+  if (best.join("").length < 40) {
+    best = (content.toString("latin1").match(/[\x20-\x7e\r\n\t]{12,}/g) ?? []).map(keep).filter(Boolean);
+  }
+  const lines: string[] = [];
+  for (const line of best) if (line !== lines.at(-1)) lines.push(line);
+  return lines.join("\n").slice(0, 400_000);
+}
+
+function decodeTransfer(body: string, encoding: string, charset: string) {
+  const bytes = /base64/i.test(encoding)
+    ? Buffer.from(body.replace(/\s+/g, ""), "base64")
+    : /quoted-printable/i.test(encoding)
+      ? Buffer.from(body.replace(/=\r?\n/g, "").replace(/=([\da-f]{2})/gi, (_match, hex: string) => String.fromCharCode(Number.parseInt(hex, 16))), "latin1")
+      : Buffer.from(body, "latin1");
+  try {
+    return new TextDecoder(charset || "utf-8").decode(bytes);
+  } catch {
+    return bytes.toString("utf8");
+  }
+}
+
+/** A saved e-mail (.eml): the main headers, then every text part, HTML parts turned into plain text. */
+function emlText(raw: string) {
+  const [head, ...rest] = raw.split(/\r?\n\r?\n/);
+  const header = (name: string) => head.replace(/\r?\n[ \t]+/g, " ").match(new RegExp(`^${name}:\\s*(.*)$`, "im"))?.[1] ?? "";
+  const decodeWords = (value: string) => value.replace(/=\?([^?]+)\?([BQ])\?([^?]*)\?=/gi, (_match, charset: string, kind: string, text: string) =>
+    decodeTransfer(kind.toUpperCase() === "B" ? text : text.replace(/_/g, " "), kind.toUpperCase() === "B" ? "base64" : "quoted-printable", charset));
+  const parts: string[] = [];
+  const walk = (headers: string, body: string) => {
+    const type = headers.match(/content-type:\s*([^;\s]+)/i)?.[1]?.toLowerCase() ?? "text/plain";
+    const boundary = headers.match(/boundary="?([^";\r\n]+)"?/i)?.[1];
+    if (type.startsWith("multipart/") && boundary) {
+      for (const section of body.split(`--${boundary}`).slice(1)) {
+        if (section.startsWith("--")) break;
+        const [partHead, ...partBody] = section.replace(/^\r?\n/, "").split(/\r?\n\r?\n/);
+        walk(partHead, partBody.join("\n\n"));
+      }
+      return;
+    }
+    if (!type.startsWith("text/")) return;
+    const encoding = headers.match(/content-transfer-encoding:\s*([^\s;]+)/i)?.[1] ?? "";
+    const charset = headers.match(/charset="?([^";\s]+)"?/i)?.[1] ?? "utf-8";
+    const text = decodeTransfer(body, encoding, charset);
+    parts.push(type === "text/html" ? htmlToText(text).text : text);
+  };
+  walk(head, rest.join("\n\n"));
+  const plain = parts.find((part) => part.trim()) ?? "";
+  return [
+    `From: ${decodeWords(header("From"))}`, `To: ${decodeWords(header("To"))}`, `Date: ${header("Date")}`, `Subject: ${decodeWords(header("Subject"))}`,
+    "", plain,
+  ].join("\n").trim();
+}
+
+/** RTF keeps Arabic as \\uN escapes or code-page bytes (\\'xx); both are decoded. */
+function rtfText(raw: string) {
+  const codePage = raw.match(/\\ansicpg(\d+)/)?.[1] ?? "1252";
+  let decoder: TextDecoder;
+  try {
+    decoder = new TextDecoder(`windows-${codePage}`);
+  } catch {
+    decoder = new TextDecoder("windows-1252");
+  }
+  return raw
+    .replace(/\{\\\*[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, "")
+    .replace(/\{\\(?:fonttbl|colortbl|stylesheet|info)[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, "")
+    .replace(/\\u(-?\d+)\??/g, (_match, code: string) => String.fromCharCode((Number(code) + 65536) % 65536))
+    .replace(/(?:\\'[\da-f]{2})+/gi, (run) => decoder.decode(Buffer.from(run.split("\\'").slice(1).map((hex) => Number.parseInt(hex, 16)))))
+    .replace(/\\(?:par|line)[d]?\b ?/g, "\n")
+    .replace(/\\tab\b ?/g, "\t")
+    .replace(/\\[a-z]+-?\d* ?/gi, "")
+    .replace(/[{}]/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function looksLikeText(content: Buffer) {
   const sample = content.subarray(0, Math.min(content.length, 16_384));
   if (sample.includes(0)) return false;
@@ -145,7 +289,7 @@ function looksLikeText(content: Buffer) {
 /** Scanned court papers and photos have no text layer, so Claude reads them page by page. */
 async function transcribe(content: Buffer, mimeType: string) {
   const compatible = await compatibleProvider();
-  const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(mimeType);
+  const supportedImage = ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mimeType);
   if (compatible?.provider.vision && supportedImage) {
     const { text } = await chatCompletion(compatible, [{
       role: "user",
@@ -223,6 +367,18 @@ export async function extractPages(content: Buffer, mimeType: string, allowAi = 
     const text = pptxText(content);
     return text ? text.split(/\n(?=Slide )/).map(toPage) : [];
   }
+  if (["odt", "ods", "odp"].includes(extension) || effectiveMime.startsWith("application/vnd.oasis.opendocument.")) {
+    const text = odfText(content);
+    return text ? text.split(/\n(?=Slide \d+: )/).map(toPage).filter((page) => page.text) : [];
+  }
+  if (LEGACY_OFFICE.has(extension) || ["application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint", "application/vnd.ms-outlook"].includes(effectiveMime)) {
+    const text = binaryText(content);
+    return text ? [toPage(`[Text recovered from an old binary Office file: tables and layout are lost, and stray fragments may appear]\n${text}`, 0)] : [];
+  }
+  if (extension === "eml" || effectiveMime === "message/rfc822") {
+    const text = emlText(content.toString("latin1"));
+    return text ? [toPage(text, 0)] : [];
+  }
   if (extension === "docx" || effectiveMime.endsWith("wordprocessingml.document")) {
     // Word has no fixed pages, so sections stand in for them and citations stay stable.
     const { value } = await mammoth.extractRawText({ buffer: content });
@@ -238,7 +394,7 @@ export async function extractPages(content: Buffer, mimeType: string, allowAi = 
     if (current.trim()) sections.push(current);
     return sections.map(toPage);
   }
-  const textExtensions = new Set(["txt", "csv", "tsv", "json", "xml", "html", "htm", "md", "markdown", "log", "yaml", "yml", "rtf"]);
+  const textExtensions = new Set(["txt", "csv", "tsv", "json", "xml", "html", "htm", "md", "markdown", "log", "yaml", "yml", "rtf", "ics", "vcf", "srt", "vtt", "ini", "sql", "tex", "toml"]);
   const isTextFile = effectiveMime.startsWith("text/") || ["application/json", "application/xml", "application/rtf"].includes(effectiveMime) || textExtensions.has(extension);
   if (effectiveMime.startsWith("image/")) return allowAi ? (await transcribe(content, effectiveMime)).map(toPage) : [];
   if (extension === "pdf" || effectiveMime === "application/pdf") {
@@ -251,12 +407,13 @@ export async function extractPages(content: Buffer, mimeType: string, allowAi = 
     return (await transcribe(content, "application/pdf")).map(toPage);
   }
   if (isTextFile || looksLikeText(content)) {
-    let text = content.toString("utf8");
-    if (extension === "rtf") {
-      text = text.replace(/\\'[\da-f]{2}/gi, " ").replace(/\\par[d]?\b/g, "\n").replace(/\\[a-z]+-?\d* ?/gi, " ").replace(/[{}]/g, "");
-    }
+    let text = content.toString("utf8").replace(/^\uFEFF/, "");
+    if (extension === "rtf" || effectiveMime.endsWith("/rtf") || text.startsWith("{\\rtf")) text = rtfText(text);
+    else if (["html", "htm"].includes(extension) || effectiveMime === "text/html") text = htmlToText(text).text;
     return text.split("\f").map(toPage).filter((page) => page.text);
   }
-  // Store unfamiliar binary files even when no safe text extractor exists.
-  return [];
+  if (content.subarray(0, 2).toString("latin1") === "\xff\xfe") return [toPage(content.subarray(2).toString("utf16le"), 0)].filter((page) => page.text);
+  // An unfamiliar binary file: keep it, and recover any readable text runs it carries.
+  const recovered = binaryText(content);
+  return recovered.length >= 200 ? [toPage(`[Text recovered from an unrecognised binary file; it may be incomplete]\n${recovered}`, 0)] : [];
 }

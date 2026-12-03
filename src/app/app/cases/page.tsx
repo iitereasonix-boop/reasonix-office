@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useUser } from "@/components/AppShell";
 import { statusTone } from "@/components/case-status";
+import { ExcelButton } from "@/components/excel-button";
 import { caseStatuses, caseTypes, courts, Empty, formatDateTime, FormModal, Loader, Modal, PageHead, Pill, send, useData, type Field } from "@/components/ui";
 import { normalizeArabic } from "@/lib/text";
 
@@ -62,7 +63,7 @@ export default function CasesPage() {
 
   return (
     <>
-      <PageHead title="القضايا" subtitle="متابعة الملفات وحالتها ومواعيدها." action={user.role === "SENIOR_LAWYER" && <button className="btn btn-gold" onClick={() => setCreating(true)}><Plus size={17} /> قضية جديدة</button>} />
+      <PageHead title="القضايا" subtitle="متابعة الملفات وحالتها ومواعيدها." action={<div className="head-actions"><ExcelButton params={{ status, q: filter.trim() || undefined }} />{user.role === "SENIOR_LAWYER" && <button className="btn btn-gold" onClick={() => setCreating(true)}><Plus size={17} /> قضية جديدة</button>}</div>} />
       <div className="filters">
         <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="ابحث برقم الدعوى أو العميل..." aria-label="بحث في القضايا" />
         <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="الحالة">

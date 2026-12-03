@@ -128,13 +128,24 @@ export function Loader({ error, retry }: { error?: string; retry?: () => void })
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const pressedBack = useRef(false);
   useEffect(() => {
     const close = (event: KeyboardEvent) => event.key === "Escape" && onClose();
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [onClose]);
   return (
-    <div className="modal-back" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="modal-back" onPointerDown={(event) => {
+      // Only a press on the dimmed backdrop closes, never one on its scrollbar (left in RTL, right in LTR).
+      const back = event.currentTarget;
+      const bar = back.offsetWidth - back.clientWidth;
+      const box = back.getBoundingClientRect();
+      const onBar = bar > 0 && (event.clientX < box.left + bar || event.clientX > box.right - bar);
+      pressedBack.current = event.target === back && !onBar && event.pointerType !== "touch";
+    }} onClick={(event) => {
+      if (pressedBack.current && event.target === event.currentTarget) onClose();
+      pressedBack.current = false;
+    }}>
       <section className={`modal ${wide ? "modal-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <header><h2>{title}</h2><button className="icon-btn" aria-label="إغلاق" onClick={onClose}><X size={19} /></button></header>
         {children}

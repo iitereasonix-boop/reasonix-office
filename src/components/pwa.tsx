@@ -129,43 +129,18 @@ export function InstallButton() {
   };
 
   return (
-    <div
-      dir="rtl"
-      className="fixed bottom-4 left-4 z-50 max-w-xs rounded-xl border border-[var(--line,rgba(224,186,114,.35))] bg-[var(--panel,#111d31)] p-4 shadow-2xl backdrop-blur"
-      role="dialog"
-      aria-label="تثبيت التطبيق"
-    >
-      <div className="flex items-start gap-3">
-        <div className="flex-1">
-          <p className="mb-1 font-bold text-[var(--gold,#e0ba72)]">تثبيت التطبيق على جهازك</p>
-          {deferred ? (
-            <p className="mb-3 text-sm opacity-80">ثبّت «{office.appName}» كتطبيق مستقل بأيقونة خاصة، يعمل بنافذة كاملة بلا شريط متصفح.</p>
-          ) : iOS ? (
-            <p className="mb-3 text-sm opacity-80">
-              من شريط Safari اختر <strong>مشاركة</strong> ⬆️ ثم <strong>إضافة إلى الشاشة الرئيسية</strong>.
-            </p>
-          ) : (
-            <p className="mb-3 text-sm opacity-80">
-              من قائمة المتصفح اختر <strong>تثبيت التطبيق</strong>، أو استخدم أيقونة <strong>⊕</strong> في شريط العنوان، ثم اضغط تثبيت.
-            </p>
-          )}
-          <div className="flex gap-2">
-            {deferred && (
-              <button
-                onClick={install}
-                className="rounded-lg bg-[var(--gold,#e0ba72)] px-4 py-2 text-sm font-bold text-[#0b1526]"
-              >
-                تثبيت
-              </button>
-            )}
-            <button
-              onClick={() => setDismissed(true)}
-              className="rounded-lg border border-current px-4 py-2 text-sm opacity-70 hover:opacity-100"
-            >
-              لاحقاً
-            </button>
-          </div>
-        </div>
+    <div dir="rtl" className="install-card" role="dialog" aria-label="تثبيت التطبيق">
+      <b>تثبيت التطبيق على جهازك</b>
+      {deferred ? (
+        <p>ثبّت «{office.appName}» كتطبيق مستقل بأيقونة خاصة، يعمل بنافذة كاملة بلا شريط متصفح.</p>
+      ) : iOS ? (
+        <p>من شريط Safari اختر <strong>مشاركة</strong> ثم <strong>إضافة إلى الشاشة الرئيسية</strong>.</p>
+      ) : (
+        <p>من قائمة المتصفح اختر <strong>تثبيت التطبيق</strong>، أو أيقونة التثبيت في شريط العنوان.</p>
+      )}
+      <div className="install-actions">
+        {deferred && <button type="button" className="btn btn-gold btn-sm" onClick={install}>تثبيت</button>}
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDismissed(true)}>لاحقاً</button>
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import type { z } from "zod";
 import { requireUser, type SafeUser } from "@/lib/auth";
+import { deniedApi } from "@/lib/permissions";
 
 export const staffRoles = [Role.SENIOR_LAWYER, Role.TRAINEE_LAWYER, Role.SECRETARY];
 export const officeRoles = [Role.SENIOR_LAWYER, Role.SECRETARY];
@@ -20,6 +21,8 @@ export function route(allowed: Role[], handler: Handler) {
     const { user, response } = await requireUser(allowed);
     if (response) return response;
     if (!user) return NextResponse.json({ error: "يلزم تسجيل الدخول." }, { status: 401 });
+    const closed = deniedApi(user.deniedSections, request.nextUrl.pathname, request.method);
+    if (closed) return NextResponse.json({ error: `ليست لديك صلاحية «${closed.label}». اطلب من المحامي صاحب المكتب فتحها لك.` }, { status: 403 });
     try {
       const result = await handler(user, request);
       return result instanceof Response ? result : NextResponse.json(result);

@@ -9,7 +9,7 @@ const SESSION_DAYS = 7;
 
 export type SafeUser = Pick<
   User,
-  "id" | "name" | "email" | "role" | "canViewPrivateNotes" | "canViewNationalId"
+  "id" | "name" | "email" | "role" | "canViewPrivateNotes" | "canViewNationalId" | "deniedSections"
 > & { clientId?: string | null };
 
 const safeUser = (user: User): SafeUser => ({
@@ -19,6 +19,7 @@ const safeUser = (user: User): SafeUser => ({
   role: user.role,
   canViewPrivateNotes: user.canViewPrivateNotes,
   canViewNationalId: user.canViewNationalId,
+  deniedSections: user.deniedSections ?? [],
 });
 
 export async function createSession(user: User) {
@@ -107,7 +108,7 @@ export function systemUser(): Promise<SafeUser | null> {
   return prisma.user.findFirst({
     where: { role: Role.SENIOR_LAWYER, active: true },
     orderBy: { createdAt: "asc" },
-    select: { id: true, name: true, email: true, role: true, canViewPrivateNotes: true, canViewNationalId: true },
+    select: { id: true, name: true, email: true, role: true, canViewPrivateNotes: true, canViewNationalId: true, deniedSections: true },
   });
 }
 

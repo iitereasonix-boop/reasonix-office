@@ -1541,3 +1541,72 @@ img[src*="hero-"] {
 .answer-export { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
 .answer-export .btn { gap: 6px; }
 .answer-export-error { color: var(--bad, #dc2626); font-size: 12.5px; }
+
+/* Install prompt: a small card that never covers the page on phones. */
+.install-card { position: fixed; z-index: 45; inset-inline-start: 16px; bottom: 16px; width: min(330px, calc(100vw - 32px)); display: grid; gap: 6px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); box-shadow: var(--shadow); font-size: 13.5px; line-height: 1.7; }
+.install-card b { color: var(--gold); font-size: 14.5px; }
+.install-card p { margin: 0; }
+.install-actions { display: flex; gap: 8px; margin-top: 4px; }
+
+/* Excel download */
+.excel-action { display: inline-grid; gap: 4px; }
+.excel-error { color: var(--bad); font-size: 12.5px; max-width: 260px; }
+
+/* Staff permissions */
+.perm-picker { display: grid; gap: 10px; }
+.perm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.perm-sub { margin-top: 6px; }
+.perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.perm-item { display: flex; align-items: center; gap: 9px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 11px; background: var(--surface-2); cursor: pointer; font-size: 14px; color: var(--ink-2); }
+.perm-item input { width: 18px; height: 18px; min-height: 0; flex: none; accent-color: var(--gold-fill); }
+.perm-item:has(input:checked) { border-color: color-mix(in srgb, var(--gold-fill) 55%, transparent); color: var(--ink); }
+.perm-role { display: grid; gap: 6px; margin-bottom: 10px; max-width: 320px; font-size: 13.5px; color: var(--ink-2); }
+.modal .form-actions { margin-top: 14px; }
+.team-rows li { flex-wrap: wrap; }
+.team-rows .row-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
+.closed-page { max-width: 560px; margin: 40px auto; text-align: center; display: grid; gap: 12px; justify-items: center; }
+.closed-page h1 { font-size: 21px; }
+.closed-page p { color: var(--muted); }
+
+@media (max-width: 640px) {
+  .page-head { align-items: stretch; }
+  .page-head > .head-actions { width: 100%; }
+  .page-head > .head-actions > *, .page-head > .head-actions .btn { flex: 1 1 auto; }
+  .excel-action .btn { width: 100%; }
+  .perm-grid { grid-template-columns: 1fr; }
+  .team-rows .row-actions { width: 100%; margin: 6px 0 0; }
+  .install-card { inset-inline: 12px; width: auto; bottom: 12px; }
+}
+
+/* Phones: tables turn into stacked cards, each value under its column name. */
+@media (max-width: 640px) {
+  .content .table-wrap { overflow: visible; }
+  .content .table-wrap table, .content .table-wrap tbody, .content .table-wrap tr, .content .table-wrap td { display: block; width: 100%; }
+  .content .table-wrap thead { display: none; }
+  .content .table-wrap tr { padding: 12px 14px; border-top: 1px solid var(--line-soft); }
+  .content .table-wrap tr:first-child { border-top: 0; }
+  .content .table-wrap td { display: grid; grid-template-columns: minmax(84px, 38%) 1fr; align-items: baseline; column-gap: 12px; padding: 5px 0; border: 0; white-space: normal; text-align: end; min-width: 0; overflow-wrap: anywhere; }
+  .content .table-wrap td > * { grid-column: 2; justify-self: end; }
+  .content .table-wrap td[data-label=""], .content .table-wrap td:not([data-label]) { grid-template-columns: 1fr; }
+  .content .table-wrap td[data-label=""] > *, .content .table-wrap td:not([data-label]) > * { grid-column: 1; }
+  .content .table-wrap td[data-label]:not([data-label=""])::before { content: attr(data-label); grid-column: 1; grid-row: 1 / span 4; color: var(--muted); font-size: 12.5px; font-weight: 500; text-align: start; }
+  .content .table-wrap td:first-child { display: block; padding-bottom: 8px; text-align: start; }
+  .content .table-wrap td:first-child::before { display: none; }
+  .content .table-wrap td.row-actions { display: flex; justify-content: flex-end; gap: 6px; }
+  .content .table-wrap td:empty { display: none; }
+}
+
+/* Assistant header on phones: title first, then the tools on their own row; the robot picture is dropped. */
+@media (max-width: 640px) {
+  .chat-head { flex-direction: column-reverse; align-items: stretch; gap: 10px; padding: 12px; min-height: 0; }
+  .chat-title { align-self: auto; gap: 10px; }
+  .chat-title img { display: none; }
+  .chat-title h1 { font-size: 18px; white-space: normal; }
+  .chat-head .chat-tools { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
+  .chat-head .online-pill { display: none; }
+  .chat-head .assistant-switch { flex: 1 1 100%; justify-content: stretch; }
+  .chat-head .assistant-switch a { flex: 1; justify-content: center; padding: 7px 8px; font-size: 13px; }
+  .chat-head .chat-tools .btn { flex: 1; justify-content: center; }
+  .answer-export { flex-wrap: wrap; }
+}
+@media (max-width: 1000px) { .chat-layout > .chat { order: -1; } }

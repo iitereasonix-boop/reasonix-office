@@ -10,9 +10,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Brand } from "@/components/brand";
 import { office } from "@/lib/office";
+import { deniedPage } from "@/lib/permissions";
 import { ApiError, formatDateTime, request, roleLabels, send, useData } from "@/components/ui";
 
-export type User = { id: string; name: string; email: string; role: string; canViewPrivateNotes: boolean; canViewNationalId: boolean };
+export type User = { id: string; name: string; email: string; role: string; canViewPrivateNotes: boolean; canViewNationalId: boolean; deniedSections: string[] };
 
 const UserContext = createContext<User | null>(null);
 
@@ -41,12 +42,16 @@ export function AppShell({ children }: { children: ReactNode }) {
       });
   }, [router]);
   useEffect(() => setDrawer(false), [pathname]);
+  useTableLabels();
 
   const chatMode = pathname.startsWith("/app/assistant") || pathname.startsWith("/app/general-assistant");
 
   if (failure) return <div className="app-splash"><Brand subtitle={failure} /></div>;
   if (!user) return <div className="app-splash"><Brand subtitle="جارٍ تجهيز مكتبك..." /></div>;
 
+  const denied = user.deniedSections ?? [];
+  const allowed = ({ href }: { href: string }) => !deniedPage(denied, href);
+  const closedPage = deniedPage(denied, pathname);
   const staffNav = [
     { href: "/app", label: "الرئيسية", icon: Home },
     { href: "/app/clients", label: "العملاء", icon: UsersRound },
@@ -84,13 +89,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Link href="/app" className="side-brand"><Brand subtitle="نظام إدارة مكتب المحاماة" size={92} /></Link>
           <button className="icon-btn side-close" aria-label="إغلاق القائمة" onClick={() => setDrawer(false)}><X size={20} /></button>
           <nav aria-label="القائمة الرئيسية">
-            {staffNav.map(({ href, label, icon: Icon }) => {
+            {staffNav.filter(allowed).map(({ href, label, icon: Icon }) => {
               const active = href === "/app" ? pathname === href : pathname.startsWith(href);
               return <Link key={href} href={href} className={active ? "active" : ""} aria-current={active ? "page" : undefined}><Icon size={19} /><span>{label}</span></Link>;
             })}
             <details className="side-more" open={moreNav.some(({ href }) => pathname.startsWith(href))}>
               <summary><ChevronDown size={17} /><span>المزيد</span></summary>
-              {moreNav.map(({ href, label, icon: Icon }) => {
+              {moreNav.filter(allowed).map(({ href, label, icon: Icon }) => {
                 const active = pathname.startsWith(href);
                 return <Link key={href} href={href} className={active ? "active" : ""} aria-current={active ? "page" : undefined}><Icon size={19} /><span>{label}</span></Link>;
               })}
@@ -108,21 +113,54 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Notifications />
             <UserMenu user={user} logout={logout} />
           </header>
-          <main className="content">{children}</main>
+          <main className="content">{closedPage ? (
+            <section className="card card-pad closed-page">
+              <h1>هذا القسم غير متاح لك</h1>
+              <p>أغلق المحامي صاحب المكتب قسم «{closedPage.label}» لحسابك. اطلب منه فتحه من الإعدادات ← فريق المكتب والصلاحيات.</p>
+              <Link href="/app" className="btn btn-gold">العودة إلى الرئيسية</Link>
+            </section>
+          ) : children}</main>
         </div>
       </div>
     </UserContext.Provider>
   );
 }
 
+/**
+ * On phones every table becomes a list of cards; each cell needs its column name beside it,
+ * so the header text is copied onto the cells whenever a table appears or changes.
+ */
+function useTableLabels() {
+  useEffect(() => {
+    const label = () => {
+      for (const table of document.querySelectorAll<HTMLTableElement>(".content table")) {
+        const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent?.trim() ?? "");
+        for (const row of table.querySelectorAll("tbody tr")) {
+          [...row.children].forEach((cell, index) => {
+            const text = heads[index] ?? "";
+            if (cell.getAttribute("data-label") !== text) cell.setAttribute("data-label", text);
+          });
+        }
+      }
+    };
+    label();
+    const observer = new MutationObserver(label);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+}
+
 function useClickAway(onAway: () => void) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const listener = (event: MouseEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) onAway();
+    const listener = (event: PointerEvent) => {
+      const target = event.target as Node;
+      // A press on the page's own scrollbar lands on <html>; scrolling must not close the menu.
+      if (target === document.documentElement || event.clientX >= document.documentElement.clientWidth) return;
+      if (ref.current && !ref.current.contains(target)) onAway();
     };
-    document.addEventListener("mousedown", listener);
-    return () => document.removeEventListener("mousedown", listener);
+    document.addEventListener("pointerdown", listener);
+    return () => document.removeEventListener("pointerdown", listener);
   }, [onAway]);
   return ref;
 }
@@ -201,6 +239,14 @@ function GlobalSearch() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[] | null>(null);
   const ref = useClickAway(() => setResults(null));
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 640px)");
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     if (query.trim().length < 2) {
@@ -223,7 +269,7 @@ function GlobalSearch() {
     <div className="top-search" ref={ref}>
       <form role="search" onSubmit={(event) => { event.preventDefault(); if (results?.[0]) go(results[0].href); }}>
         <Search size={19} />
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ابحث في القضايا، العملاء، أو المستندات..." aria-label="بحث" />
+        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={narrow ? "ابحث…" : "ابحث في القضايا، العملاء، أو المستندات..."} aria-label="بحث" />
       </form>
       {results && (
         <div className="pop pop-search">
