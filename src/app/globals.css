@@ -1655,3 +1655,19 @@ li .doc-checks { border: 0; padding: 6px 0 0; }
 .signature-preview { display: flex; gap: 12px; align-items: flex-start; margin-top: 6px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); line-height: 1.8; font-size: 13.5px; }
 .signature-preview img { max-height: 56px; max-width: 130px; border-radius: 6px; background: #fff; }
 .signature-preview > div { display: flex; flex-direction: column; }
+/* Voice for the assistants */
+.mic-btn.listening { color: #fff; background: #e5484d; border-radius: 999px; animation: mic-pulse 1.2s ease-in-out infinite; }
+@keyframes mic-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(229 72 77 / 45%); } 50% { box-shadow: 0 0 0 8px rgb(229 72 77 / 0%); } }
+.voice-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 8px; padding: 9px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); font-size: 14px; }
+.voice-bar > span:nth-child(2) { flex: 1; min-width: 0; }
+.voice-bar small { flex-basis: 100%; color: var(--muted); }
+.voice-bar.voice-error { border-color: #e5484d; color: #ff8d92; }
+.voice-pulse { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; animation: mic-pulse 1.2s ease-in-out infinite; }
+.listen-btn { margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) { .mic-btn.listening, .voice-pulse { animation: none; } }
+/* The title keeps its line; the buttons wrap around it instead of squeezing it letter by letter. */
+.chat-head .chat-tools { flex: 1 1 0; min-width: 0; }
+.chat-title { flex: none; }
+.chat-title h1 { white-space: nowrap; }
+@media (max-width: 1500px) and (min-width: 721px) { .chat-title img { height: 96px; } .chat-title h1 { font-size: 20px; } .chat-title { gap: 12px; } }
+.assistant-switch a, .chat-tools .btn { white-space: nowrap; }

@@ -503,3 +503,12 @@ test("email signatures: lines, placement at the end, and escaping", () => {
   assert.ok(!bare.html.includes("<table"));
   assert.deepEqual(officeSignatureLines(" مكتب \n\n هاتف "), ["مكتب", "هاتف"]);
 });
+
+test("answers read aloud skip markdown, source markers and links, in short chunks", async () => {
+  const { speakableText, speechChunks } = await import("../src/lib/voice");
+  const text = speakableText("## الخلاصة\n**المادة 28** تجيز الفصل [S1].\n- راجع [النص](https://example.org/x) https://lob.gov.jo/y\n\n| أ | ب |");
+  assert.ok(!/[\[\]#*|]|https?:/.test(text), text);
+  assert.ok(text.includes("المادة 28 تجيز الفصل") && text.includes("راجع النص"), text);
+  const chunks = speechChunks("جملة أولى طويلة. ".repeat(40), 120);
+  assert.ok(chunks.length > 3 && chunks.every((chunk) => chunk.length <= 140));
+});

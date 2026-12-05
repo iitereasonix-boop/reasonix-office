@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  AlertTriangle, BarChart3, BookOpen, Download, FileDown, FileSpreadsheet, Building2, CalendarDays, CheckCheck, ExternalLink, Eye, FileEdit, FileText, Folder, Gavel, Globe, Hash, History, Landmark, Lightbulb, ListChecks, Paperclip, Plus, Scale, Send, Trash2, UserRound, Zap,
+  AlertTriangle, BarChart3, BookOpen, Download, FileDown, FileSpreadsheet, Building2, CalendarDays, CheckCheck, ExternalLink, Eye, FileEdit, FileText, Folder, Gavel, Globe, Hash, History, Landmark, Headphones, Lightbulb, ListChecks, Mic, Paperclip, Square, Volume2, Plus, Scale, Send, Trash2, UserRound, Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -11,6 +11,7 @@ import Image from "next/image";
 import { caseStatuses, caseTypes, courts, DOCUMENT_ACCEPT, DocumentViewer, formatDate, Modal, Pill, request, send, useData } from "@/components/ui";
 import { downloadWord, printPdf, type ExportAnswer } from "@/lib/export-answer";
 import { office } from "@/lib/office";
+import { useDictation, useSpeaker } from "@/lib/voice";
 
 type Mode = "office" | "general";
 const assistantPath = (mode: Mode) => (mode === "general" ? "/app/general-assistant" : "/app/assistant");
@@ -105,6 +106,16 @@ function Assistant() {
   const scroller = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const started = useRef(false);
+  // Voice: dictation into the box, answers read aloud, and a hands-free mode that does both in turn.
+  const [voiceMode, setVoiceMode] = useState(false);
+  const voiceModeRef = useRef(false);
+  const spoken = useRef(new Set<string>());
+  const askRef = useRef<(question: string) => Promise<void>>(async () => undefined);
+  const speaker = useSpeaker();
+  const dictation = useDictation((heard) => {
+    if (voiceModeRef.current) void askRef.current(heard);
+    else setInput((current) => (current.trim() ? `${current.trimEnd()} ${heard}` : heard));
+  });
 
   const { data: caseList } = useData<{ cases: CaseOption[] }>("/api/cases");
   const { data: caseData } = useData<{ case: CaseFile }>(caseId ? `/api/cases?id=${caseId}` : null);
@@ -180,6 +191,32 @@ function Assistant() {
       setBusy(false);
     }
   }, [busy, caseId, conversationId, general, mode, patchLast, pendingFile, pendingFileText, readingFile, reloadConversations]);
+
+  askRef.current = ask;
+
+  // In voice conversation, each finished answer is read aloud, then the microphone opens again.
+  useEffect(() => {
+    const last = messages.at(-1);
+    if (!voiceModeRef.current || !last || last.role !== "ASSISTANT" || last.pending || spoken.current.has(last.key) || !last.content) return;
+    spoken.current.add(last.key);
+    // After an error the microphone stays closed, so a failing assistant does not loop.
+    speaker.speak(last.key, last.content, () => { if (voiceModeRef.current && !last.error) dictation.start(); });
+  }, [messages, speaker, dictation]);
+
+  function toggleVoiceMode() {
+    const next = !voiceMode;
+    setVoiceMode(next);
+    voiceModeRef.current = next;
+    if (next) {
+      spoken.current = new Set(messages.map((message) => message.key));
+      speaker.stop();
+      speaker.prime();
+      dictation.start();
+    } else {
+      dictation.cancel();
+      speaker.stop();
+    }
+  }
 
   useEffect(() => {
     const question = params.get("q");
@@ -266,6 +303,11 @@ function Assistant() {
             </nav>
             <button className="btn btn-ghost btn-sm" onClick={() => setHistory(true)}><History size={16} /> المحادثات</button>
             <button className="btn btn-ghost btn-sm" onClick={newChat}><Plus size={16} /> جديدة</button>
+            {dictation.supported && speaker.supported && (
+              <button className={`btn btn-sm ${voiceMode ? "btn-gold" : "btn-ghost"}`} aria-pressed={voiceMode} onClick={toggleVoiceMode} title="تحدث مع المساعد واسمع إجاباته دون كتابة">
+                <Headphones size={16} /> {voiceMode ? "إنهاء المحادثة الصوتية" : "محادثة صوتية"}
+              </button>
+            )}
           </div>
           <div className="chat-title"><div><h1><i className="dot" /> {general ? "المساعد العام" : `مساعد ${office.shortName} الذكي`}</h1><p>{general ? "باحث قانوني في المصادر الأردنية والدولية" : "مساعدك القانوني الذكي"}</p></div><Image src="/images/robot-chat.jpg" alt={assistantName} width={176} height={138} priority /></div>
         </header>
@@ -312,6 +354,11 @@ function Assistant() {
                   <Link key={draft.id} href={draft.href} className="btn btn-outline draft-link"><FileEdit size={17} /> فتح المسودة: {draft.title}</Link>
                 ))}
                 {!!message.drafts?.some((draft) => draft.kind !== "file" && !draft.href.startsWith("/api/")) && <p className="draft-hint">يمكنك مراجعتها وتعديلها قبل اعتمادها.</p>}
+                {!message.pending && !message.error && message.content && speaker.supported && (
+                  <button className="btn btn-ghost btn-sm listen-btn" onClick={() => (speaker.speaking === message.key ? speaker.stop() : speaker.speak(message.key, message.content))}>
+                    {speaker.speaking === message.key ? <><Square size={14} /> إيقاف القراءة</> : <><Volume2 size={15} /> استمع</>}
+                  </button>
+                )}
                 {!message.pending && !message.error && message.content && (
                   <ExportButtons data={{
                     office: office.brand,
@@ -334,6 +381,15 @@ function Assistant() {
           <label><span>راجع النص المقروء وصحّح الأجزاء غير الواضحة قبل ما ترسله للمساعد</span><textarea dir="auto" rows={6} maxLength={180_000} value={pendingFileText} onChange={(event) => setPendingFileText(event.target.value)} /></label>
           <small>النص المصحّح هو الذي سيستخدمه المساعد في الإجابة وإنشاء الملفات.</small>
         </section>}
+        {(dictation.listening || dictation.error || (voiceMode && (busy || speaker.speaking))) && (
+          <div className={`voice-bar ${dictation.error ? "voice-error" : ""}`} role="status" aria-live="polite">
+            {dictation.error ? <span>{dictation.error}</span>
+              : dictation.listening ? <><span className="voice-pulse" aria-hidden="true" /><span>{dictation.text || "أستمع... تكلّم الآن"}</span><button type="button" className="link-btn" onClick={dictation.stop}>{voiceMode ? "أرسل" : "تم"}</button></>
+              : speaker.speaking ? <><Volume2 size={16} /><span>يقرأ المساعد الإجابة...</span><button type="button" className="link-btn" onClick={() => { speaker.stop(); dictation.start(); }}>مقاطعة والتحدث</button></>
+              : <span>يفكر المساعد...</span>}
+            {speaker.noArabic && voiceMode && <small>لا يوجد صوت عربي مثبت على هذا الجهاز، فقد تُقرأ الإجابة بلكنة غير عربية.</small>}
+          </div>
+        )}
         <form className="composer" onSubmit={(event: FormEvent) => { event.preventDefault(); void ask(input); }}>
           <button className="send-btn send-lg" aria-label="إرسال" disabled={busy || readingFile || !input.trim()}><Send size={21} /></button>
           <textarea
@@ -349,6 +405,9 @@ function Assistant() {
               }
             }}
           />
+          {dictation.supported && (
+            <button type="button" className={`icon-btn mic-btn ${dictation.listening ? "listening" : ""}`} aria-label={dictation.listening ? "إيقاف الإملاء" : "تحدث بدل الكتابة"} aria-pressed={dictation.listening} disabled={busy || readingFile} onClick={() => (dictation.listening ? dictation.stop() : dictation.start())}><Mic size={22} /></button>
+          )}
           <button type="button" className="icon-btn" aria-label="إرفاق ملف للمساعد" disabled={busy || readingFile} onClick={() => fileInput.current?.click()}><Paperclip size={22} /></button>
           <input type="file" hidden ref={fileInput} accept={DOCUMENT_ACCEPT} onChange={upload} />
         </form>
