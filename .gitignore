@@ -6,7 +6,7 @@ node_modules/
 .env.*
 !.env.example
 next-env.d.ts
-coverage/
+/coverage/
 tsconfig.tsbuildinfo
 backups/
 tests/mocks/claude.log
