@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  LayoutGrid,
   BarChart3, Bell, BookOpen, Bot, BriefcaseBusiness, CalendarDays, CheckSquare, ChevronDown, FileSearch, FolderOpen, Gavel, Home, Inbox,
   CircleHelp, Globe, LogOut, Menu, MessageCircle, Moon, Receipt, Search, Settings, Sun, UsersRound, X,
 } from "lucide-react";
@@ -72,6 +73,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       { href: "/app/intake", label: "توزيع الملفات", icon: FileSearch },
     ] : []),
     ...(user.role === "SENIOR_LAWYER" ? [{ href: "/app/billing", label: "الأتعاب والفواتير", icon: Receipt }] : []),
+    { href: "/app/office", label: "أعمال المكتب", icon: LayoutGrid },
     { href: "/app/library", label: "المكتبة القانونية", icon: BookOpen },
     { href: "/app/guide", label: "دليل الاستخدام", icon: CircleHelp },
   ];

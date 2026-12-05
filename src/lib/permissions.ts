@@ -27,6 +27,19 @@ export const SECTIONS: Section[] = [
   { key: "intake", label: "توزيع الملفات", pages: ["/app/intake"], apis: ["/api/intake"], blockReads: true },
   { key: "billing", label: "الأتعاب والفواتير", pages: ["/app/billing"], apis: ["/api/invoices", "/api/expenses", "/api/time"], blockReads: true },
   { key: "excel", label: "تصدير ملفات إكسل", pages: [], apis: ["/api/cases/export"], blockReads: true },
+  { key: "originals", label: "عهدة المستندات الأصلية", pages: ["/app/originals"], apis: ["/api/originals"], blockReads: true },
+  { key: "filings", label: "الإيداعات والتقديمات", pages: ["/app/filings"], apis: ["/api/filings"], blockReads: true },
+  { key: "service", label: "التبليغات", pages: ["/app/service"], apis: ["/api/service"], blockReads: true },
+  { key: "approvals", label: "موافقات الموكلين", pages: [], apis: ["/api/approvals"], blockReads: true },
+  { key: "court-changes", label: "تحديثات المحكمة", pages: ["/app/court-changes"], apis: ["/api/court-changes"], blockReads: true },
+  { key: "claims", label: "المطالبات المالية", pages: [], apis: ["/api/claims"], blockReads: true },
+  { key: "expiries", label: "انتهاء صلاحية الوثائق", pages: ["/app/expiries"], apis: ["/api/expiries"], blockReads: true },
+  { key: "correspondents", label: "المحامون المراسلون", pages: ["/app/correspondents"], apis: ["/api/correspondents"], blockReads: true },
+  { key: "estate", label: "التركات", pages: [], apis: ["/api/estate"], blockReads: true },
+  { key: "groups", label: "الملفات الجماعية", pages: ["/app/groups"], apis: ["/api/groups"], blockReads: true },
+  { key: "client-reports", label: "تقارير الشركات الشهرية", pages: ["/app/client-reports"], apis: ["/api/client-reports"], blockReads: true },
+  { key: "document-tools", label: "حجب البيانات وفحص المستندات", pages: [], apis: ["/api/documents/redact", "/api/documents/check"], blockReads: true },
+  { key: "court-mode", label: "وضع المحكمة دون اتصال", pages: [], apis: ["/api/court"], blockReads: true },
 ];
 
 export const SECTION_KEYS = SECTIONS.map((section) => section.key);

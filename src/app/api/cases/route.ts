@@ -23,6 +23,7 @@ const createSchema = z.object({
   traineeLawyerId: z.string().optional(),
   opposingParties: z.array(z.string().trim().min(1).max(160)).max(20).default([]),
   fees: z.number().nonnegative().optional(),
+  estimatedMinutes: z.number().int().positive().max(1_000_000).optional(),
   acknowledgeConflict: z.boolean().optional(),
 });
 
@@ -38,6 +39,7 @@ const updateSchema = z.object({
   mojYear: z.number().int().min(1950).max(2100).optional(),
   courtCity: z.string().trim().max(80).optional(),
   fees: z.number().nonnegative().optional(),
+  estimatedMinutes: z.number().int().positive().max(1_000_000).nullable().optional(),
   traineeLawyerId: z.string().nullable().optional(),
   opposingParties: z.array(z.string().trim().min(1).max(160)).max(20).optional(),
 }).refine((value) => Object.keys(value).length > 0);

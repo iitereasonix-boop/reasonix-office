@@ -57,6 +57,9 @@ model Client {
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
   deletedAt        DateTime?
+  /// Other names the same party was registered under, kept when duplicates are merged.
+  aliases          String[]    @default([])
+  mergedIntoId     String?
   cases            LegalCase[]
   messages         Message[]
 
@@ -65,8 +68,8 @@ model Client {
 }
 
 model LegalCase {
-  id               String         @id @default(cuid())
-  caseNumber       String         @unique
+  id               String                    @id @default(cuid())
+  caseNumber       String                    @unique
   title            String
   summary          String?
   courtCity        String?
@@ -78,23 +81,40 @@ model LegalCase {
   type             CaseType
   court            CourtLevel
   opposingParties  String[]
-  status           CaseStatus     @default(OPEN)
+  status           CaseStatus                @default(OPEN)
   clientId         String
   assignedLawyerId String
   traineeLawyerId  String?
   privateNotes     String?
-  fees             Decimal?       @db.Decimal(12, 2)
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
+  fees             Decimal?                  @db.Decimal(12, 2)
+  /// The lawyer's original estimate of the work the case needs, for profitability and workload.
+  estimatedMinutes Int?
+  archivedAt       DateTime?
+  /// Similar claims for one client handled together; each case keeps its own record.
+  groupId          String?
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
   deletedAt        DateTime?
   auditEntries     AuditLog[]
+  originals        OriginalDocument[]
+  filings          Filing[]
+  approvals        ClientApproval[]
+  closing          CaseClosing?
+  serviceParties   ServiceParty[]
+  claims           MoneyClaim[]
+  assignments      CorrespondentAssignment[]
+  heirs            EstateHeir[]
+  estateAssets     EstateAsset[]
+  estateDebts      EstateDebt[]
+  group            CaseGroup?                @relation(fields: [groupId], references: [id])
+  courtChanges     CourtChange[]
   conversations    Conversation[]
   documents        Document[]
   hearings         Hearing[]
   judgments        Judgment[]
-  assignedLawyer   User           @relation("AssignedLawyer", fields: [assignedLawyerId], references: [id])
-  client           Client         @relation(fields: [clientId], references: [id])
-  traineeLawyer    User?          @relation("TraineeLawyer", fields: [traineeLawyerId], references: [id])
+  assignedLawyer   User                      @relation("AssignedLawyer", fields: [assignedLawyerId], references: [id])
+  client           Client                    @relation(fields: [clientId], references: [id])
+  traineeLawyer    User?                     @relation("TraineeLawyer", fields: [traineeLawyerId], references: [id])
   drafts           LegalDraft[]
   messages         Message[]
   tasks            Task[]
@@ -109,7 +129,7 @@ model LegalCase {
 }
 
 model Hearing {
-  id           String    @id @default(cuid())
+  id           String            @id @default(cuid())
   caseId       String
   startsAt     DateTime
   courtroom    String?
@@ -118,9 +138,10 @@ model Hearing {
   notes        String?
   decision     String?
   nextStartsAt DateTime?
-  createdAt    DateTime  @default(now())
+  createdAt    DateTime          @default(now())
   deletedAt    DateTime?
-  legalCase    LegalCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  legalCase    LegalCase         @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  coverages    HearingCoverage[]
 
   @@index([startsAt])
   @@index([caseId, startsAt])
@@ -155,43 +176,48 @@ model Message {
 }
 
 model Task {
-  id          String       @id @default(cuid())
-  title       String
-  notes       String?
-  priority    TaskPriority @default(NORMAL)
-  completedAt DateTime?
-  dueAt       DateTime?
-  assigneeId  String
-  caseId      String?
-  judgmentId  String?      @unique
-  createdAt   DateTime     @default(now())
-  deletedAt   DateTime?
-  assignee    User         @relation(fields: [assigneeId], references: [id])
-  legalCase   LegalCase?   @relation(fields: [caseId], references: [id])
+  id               String       @id @default(cuid())
+  title            String
+  notes            String?
+  priority         TaskPriority @default(NORMAL)
+  completedAt      DateTime?
+  dueAt            DateTime?
+  assigneeId       String
+  caseId           String?
+  judgmentId       String?      @unique
+  estimatedMinutes Int?
+  createdAt        DateTime     @default(now())
+  deletedAt        DateTime?
+  assignee         User         @relation(fields: [assigneeId], references: [id])
+  legalCase        LegalCase?   @relation(fields: [caseId], references: [id])
 
   @@index([assigneeId, completedAt])
 }
 
 model Document {
-  id           String           @id @default(cuid())
-  caseId       String
-  title        String
-  fileName     String
-  mimeType     String
-  size         Int
-  content      Bytes
-  pageCount    Int              @default(0)
-  extraction   ExtractionStatus @default(READY)
-  category     DocumentCategory @default(OTHER)
-  version      Int              @default(1)
-  rootId       String?
-  uploadedById String
-  createdAt    DateTime         @default(now())
-  deletedAt    DateTime?
-  legalCase    LegalCase        @relation(fields: [caseId], references: [id])
-  uploadedBy   User             @relation(fields: [uploadedById], references: [id])
-  pages        DocumentPage[]
-  judgments    Judgment[]
+  id             String           @id @default(cuid())
+  caseId         String
+  title          String
+  fileName       String
+  mimeType       String
+  size           Int
+  content        Bytes
+  pageCount      Int              @default(0)
+  extraction     ExtractionStatus @default(READY)
+  category       DocumentCategory @default(OTHER)
+  version        Int              @default(1)
+  rootId         String?
+  /// Set on a redacted copy: the original it was made from, which stays in the file untouched.
+  redactedFromId String?
+  /// What was hidden, by kind and count only; the hidden values themselves are never stored here.
+  redactions     Json?
+  uploadedById   String
+  createdAt      DateTime         @default(now())
+  deletedAt      DateTime?
+  legalCase      LegalCase        @relation(fields: [caseId], references: [id])
+  uploadedBy     User             @relation(fields: [uploadedById], references: [id])
+  pages          DocumentPage[]
+  judgments      Judgment[]
 
   @@index([caseId, createdAt])
   @@index([rootId])
@@ -331,22 +357,22 @@ model CaseUpdate {
 }
 
 model OfficeSetting {
-  id             Int       @id @default(1)
-  aiEnabled      Boolean   @default(false)
-  aiEnabledBy    String?
-  aiEnabledAt    DateTime?
-  quietStart     Int       @default(9)
-  quietEnd       Int       @default(20)
-  staleDays      Int       @default(30)
-  officeWhatsapp String?
-  officeAddress  String?
-  officeMapUrl   String?
-  officePhoto    Bytes?
+  id                  Int       @id @default(1)
+  aiEnabled           Boolean   @default(false)
+  aiEnabledBy         String?
+  aiEnabledAt         DateTime?
+  quietStart          Int       @default(9)
+  quietEnd            Int       @default(20)
+  staleDays           Int       @default(30)
+  officeWhatsapp      String?
+  officeAddress       String?
+  officeMapUrl        String?
+  officePhoto         Bytes?
   officePhotoMimeType String?
-  aiApiKey       String?
-  aiProvider     String?
-  aiModel        String?
-  updatedAt      DateTime  @updatedAt
+  aiApiKey            String?
+  aiProvider          String?
+  aiModel             String?
+  updatedAt           DateTime  @updatedAt
 }
 
 model DeadlineRule {
@@ -416,24 +442,26 @@ model IntakeItem {
 }
 
 model LegalSource {
-  id              String         @id @default(cuid())
-  title           String
-  reference       String
-  fileName        String?
-  mimeType        String?
-  size            Int?
-  content         Bytes?
-  officialKey     String?        @unique
-  officialType    String?
-  officialStatus  String?
-  officialUrl     String?
-  officialNumber  Int?
-  officialYear    Int?
-  lastVerifiedAt  DateTime?
-  addedById       String
-  createdAt       DateTime       @default(now())
-  deletedAt       DateTime?
-  articles        LegalArticle[]
+  id             String         @id @default(cuid())
+  title          String
+  reference      String
+  fileName       String?
+  mimeType       String?
+  size           Int?
+  content        Bytes?
+  officialKey    String?        @unique
+  officialType   String?
+  officialStatus String?
+  officialUrl    String?
+  officialNumber Int?
+  officialYear   Int?
+  lastVerifiedAt DateTime?
+  addedById      String
+  createdAt      DateTime       @default(now())
+  deletedAt      DateTime?
+  articles       LegalArticle[]
+  watches        LawWatch[]
+  revisions      LawRevision[]
 }
 
 model LegalArticle {
@@ -691,4 +719,562 @@ model Holiday {
 enum ClosureKind {
   HOLIDAY
   JUDICIAL_VACATION
+}
+
+/// A colleague asked to attend one hearing in place of the lawyer who has a clash.
+model HearingCoverage {
+  id            String         @id @default(cuid())
+  hearingId     String
+  caseId        String
+  fromUserId    String
+  toUserId      String
+  requestedById String
+  note          String?
+  status        CoverageStatus @default(PENDING)
+  /// What the colleague was shown when asked: case number, court, time and purpose.
+  details       Json
+  respondedAt   DateTime?
+  createdAt     DateTime       @default(now())
+  hearing       Hearing        @relation(fields: [hearingId], references: [id], onDelete: Cascade)
+
+  @@index([toUserId, status])
+  @@index([hearingId])
+}
+
+enum CoverageStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+/// Moving an employee's open files and tasks to colleagues, for a leave or a departure.
+model Handover {
+  id          String         @id @default(cuid())
+  fromUserId  String
+  reason      HandoverReason
+  note        String?
+  startsOn    DateTime?
+  endsOn      DateTime?
+  createdById String
+  createdAt   DateTime       @default(now())
+  items       HandoverItem[]
+
+  @@index([fromUserId, createdAt])
+}
+
+model HandoverItem {
+  id             String           @id @default(cuid())
+  handoverId     String
+  kind           HandoverItemKind
+  entityId       String
+  caseId         String?
+  label          String
+  toUserId       String
+  acknowledgedAt DateTime?
+  handover       Handover         @relation(fields: [handoverId], references: [id], onDelete: Cascade)
+
+  @@index([toUserId, acknowledgedAt])
+  @@index([handoverId])
+}
+
+enum HandoverReason {
+  LEAVE
+  DEPARTURE
+  OTHER
+}
+
+enum HandoverItemKind {
+  CASE_LEAD
+  CASE_TRAINEE
+  TASK
+}
+
+/// An original paper the office holds for a client: a power of attorney, a contract, a deed.
+model OriginalDocument {
+  id           String             @id @default(cuid())
+  caseId       String
+  kind         OriginalKind
+  title        String
+  deliveredBy  String
+  receivedAt   DateTime
+  receivedById String
+  location     String
+  status       OriginalStatus     @default(IN_OFFICE)
+  holder       String?
+  notes        String?
+  createdAt    DateTime           @default(now())
+  deletedAt    DateTime?
+  legalCase    LegalCase          @relation(fields: [caseId], references: [id])
+  movements    OriginalMovement[]
+
+  @@index([caseId])
+  @@index([status])
+}
+
+/// The custody log of an original. Entries are never edited or removed.
+model OriginalMovement {
+  id           String           @id @default(cuid())
+  originalId   String
+  action       OriginalAction
+  person       String?
+  location     String?
+  note         String?
+  at           DateTime
+  recordedById String
+  createdAt    DateTime         @default(now())
+  original     OriginalDocument @relation(fields: [originalId], references: [id], onDelete: Cascade)
+
+  @@index([originalId, at])
+}
+
+enum OriginalKind {
+  POWER_OF_ATTORNEY
+  CONTRACT
+  DEED
+  CHEQUE
+  IDENTITY
+  OTHER
+}
+
+enum OriginalStatus {
+  IN_OFFICE
+  CHECKED_OUT
+  RETURNED
+}
+
+enum OriginalAction {
+  RECEIVED
+  CHECKED_OUT
+  CHECKED_IN
+  MOVED
+  RETURNED_TO_CLIENT
+}
+
+/// A memo or request to be lodged with the court, and whether it actually was.
+model Filing {
+  id                String       @id @default(cuid())
+  caseId            String
+  draftId           String?
+  title             String
+  kind              FilingKind   @default(MEMO)
+  status            FilingStatus @default(READY)
+  court             String?
+  dueAt             DateTime?
+  filedAt           DateTime?
+  incomingNumber    String?
+  receiptDocumentId String?
+  filedById         String?
+  notes             String?
+  createdById       String
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  deletedAt         DateTime?
+  legalCase         LegalCase    @relation(fields: [caseId], references: [id])
+
+  @@index([caseId, createdAt])
+  @@index([status, dueAt])
+}
+
+enum FilingKind {
+  MEMO
+  REQUEST
+  PLEADING
+  APPEAL
+  OTHER
+}
+
+enum FilingStatus {
+  READY
+  FILED
+  RETURNED
+  WITHDRAWN
+}
+
+/// A decision the client is asked to approve from the portal. The wording shown never changes.
+model ClientApproval {
+  id            String         @id @default(cuid())
+  caseId        String
+  clientId      String
+  kind          ApprovalKind
+  title         String
+  body          String
+  amount        Decimal?       @db.Decimal(12, 2)
+  status        ApprovalStatus @default(PENDING)
+  responseNote  String?
+  viewedAt      DateTime?
+  respondedAt   DateTime?
+  requestedById String
+  createdAt     DateTime       @default(now())
+  legalCase     LegalCase      @relation(fields: [caseId], references: [id])
+
+  @@index([caseId, createdAt])
+  @@index([clientId, status])
+}
+
+enum ApprovalKind {
+  SETTLEMENT
+  EXPENSE
+  OTHER
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// The closing checklist of a case, ending with its archiving.
+model CaseClosing {
+  id                 String    @id @default(cuid())
+  caseId             String    @unique
+  feesSettled        Boolean   @default(false)
+  expensesSettled    Boolean   @default(false)
+  originalsReturned  Boolean   @default(false)
+  finalCopyDelivered Boolean   @default(false)
+  notes              String?
+  startedById        String
+  completedById      String?
+  completedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  legalCase          LegalCase @relation(fields: [caseId], references: [id])
+}
+
+/// A party who must be served (notified) in a case, with every attempt to serve them.
+model ServiceParty {
+  id        String           @id @default(cuid())
+  caseId    String
+  name      String
+  role      String
+  address   String?
+  servedAt  DateTime?
+  createdAt DateTime         @default(now())
+  deletedAt DateTime?
+  legalCase LegalCase        @relation(fields: [caseId], references: [id])
+  attempts  ServiceAttempt[]
+
+  @@index([caseId])
+}
+
+model ServiceAttempt {
+  id              String        @id @default(cuid())
+  partyId         String
+  method          ServiceMethod
+  attemptedAt     DateTime
+  result          ServiceResult
+  proofDocumentId String?
+  notes           String?
+  recordedById    String
+  createdAt       DateTime      @default(now())
+  party           ServiceParty  @relation(fields: [partyId], references: [id], onDelete: Cascade)
+
+  @@index([partyId, attemptedAt])
+}
+
+enum ServiceMethod {
+  PROCESS_SERVER
+  REGISTERED_MAIL
+  PUBLICATION
+  ELECTRONIC
+  IN_PERSON
+  OTHER
+}
+
+enum ServiceResult {
+  SERVED
+  PENDING
+  REFUSED
+  NOT_FOUND
+  WRONG_ADDRESS
+  OTHER
+}
+
+/// A law a staff member follows; new revisions of it reach them as notifications.
+model LawWatch {
+  id         String      @id @default(cuid())
+  userId     String
+  sourceId   String
+  lastSeenAt DateTime    @default(now())
+  createdAt  DateTime    @default(now())
+  source     LegalSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, sourceId])
+}
+
+/// A detected change to a law's text, compared article by article with the previous text.
+model LawRevision {
+  id           String      @id @default(cuid())
+  sourceId     String
+  origin       String
+  publishedAt  String?
+  effectiveAt  String?
+  reference    String?
+  changes      Json
+  added        Int         @default(0)
+  removed      Int         @default(0)
+  changed      Int         @default(0)
+  recordedById String
+  detectedAt   DateTime    @default(now())
+  source       LegalSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId, detectedAt])
+}
+
+/// A monthly report for a client company, prepared from its cases and approved by a lawyer before sharing.
+model ClientReport {
+  id           String       @id @default(cuid())
+  clientId     String
+  month        String
+  title        String
+  body         String
+  status       ReportStatus @default(DRAFT)
+  createdById  String
+  approvedById String?
+  approvedAt   DateTime?
+  sharedAt     DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@unique([clientId, month])
+}
+
+enum ReportStatus {
+  DRAFT
+  APPROVED
+  SHARED
+}
+
+/// A money claim: the principal, partial payments, interest and fees, stated as of a date.
+model MoneyClaim {
+  id          String           @id @default(cuid())
+  caseId      String
+  title       String
+  principal   Decimal          @db.Decimal(14, 3)
+  startsOn    DateTime
+  /// Simple yearly interest in percent; 0 when none applies.
+  annualRate  Decimal          @default(0) @db.Decimal(7, 3)
+  rateBasis   String?
+  notes       String?
+  createdById String
+  createdAt   DateTime         @default(now())
+  deletedAt   DateTime?
+  legalCase   LegalCase        @relation(fields: [caseId], references: [id])
+  entries     ClaimEntry[]
+  statements  ClaimStatement[]
+
+  @@index([caseId])
+}
+
+model ClaimEntry {
+  id          String         @id @default(cuid())
+  claimId     String
+  kind        ClaimEntryKind
+  on          DateTime
+  amount      Decimal        @db.Decimal(14, 3)
+  description String?
+  createdById String
+  createdAt   DateTime       @default(now())
+  claim       MoneyClaim     @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@index([claimId, on])
+}
+
+enum ClaimEntryKind {
+  PAYMENT
+  FEE
+}
+
+/// A statement computed as of a date and approved by a lawyer; it is kept exactly as approved.
+model ClaimStatement {
+  id           String     @id @default(cuid())
+  claimId      String
+  asOf         DateTime
+  total        Decimal    @db.Decimal(14, 3)
+  lines        Json
+  approvedById String
+  approvedAt   DateTime   @default(now())
+  claim        MoneyClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@index([claimId, asOf])
+}
+
+/// A power of attorney, authorisation or identity paper that expires and must be renewed in time.
+model ExpiringDocument {
+  id            String       @id @default(cuid())
+  caseId        String?
+  clientId      String?
+  kind          ExpiringKind
+  title         String
+  holderName    String
+  expiresAt     DateTime
+  remindDays    Int          @default(30)
+  responsibleId String
+  renewedAt     DateTime?
+  notes         String?
+  createdById   String
+  createdAt     DateTime     @default(now())
+  deletedAt     DateTime?
+
+  @@index([expiresAt])
+  @@index([responsibleId])
+}
+
+enum ExpiringKind {
+  POWER_OF_ATTORNEY
+  AUTHORIZATION
+  IDENTITY
+  COMMERCIAL_REGISTER
+  OTHER
+}
+
+/// A lawyer outside the team the office instructs in another governorate.
+model Correspondent {
+  id          String                    @id @default(cuid())
+  name        String
+  phone       String
+  email       String?
+  governorate String?
+  notes       String?
+  createdAt   DateTime                  @default(now())
+  deletedAt   DateTime?
+  assignments CorrespondentAssignment[]
+}
+
+/// One instruction to a correspondent, answered through a link that works until it expires.
+model CorrespondentAssignment {
+  id              String           @id @default(cuid())
+  caseId          String
+  correspondentId String
+  task            String
+  dueAt           DateTime?
+  documentIds     String[]         @default([])
+  tokenHash       String           @unique
+  expiresAt       DateTime
+  status          AssignmentStatus @default(SENT)
+  openedAt        DateTime?
+  resultNote      String?
+  resultAt        DateTime?
+  expenseAmount   Decimal?         @db.Decimal(12, 2)
+  expenseNote     String?
+  expenseRecorded Boolean          @default(false)
+  createdById     String
+  createdAt       DateTime         @default(now())
+  legalCase       LegalCase        @relation(fields: [caseId], references: [id])
+  correspondent   Correspondent    @relation(fields: [correspondentId], references: [id])
+
+  @@index([caseId])
+  @@index([status])
+}
+
+enum AssignmentStatus {
+  SENT
+  DONE
+  CANCELLED
+}
+
+model EstateHeir {
+  id        String    @id @default(cuid())
+  caseId    String
+  name      String
+  relation  String
+  share     String?
+  phone     String?
+  notes     String?
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+  legalCase LegalCase @relation(fields: [caseId], references: [id])
+
+  @@index([caseId])
+}
+
+model EstateAsset {
+  id          String      @id @default(cuid())
+  caseId      String
+  kind        String
+  description String
+  value       Decimal?    @db.Decimal(14, 2)
+  status      AssetStatus @default(VERIFYING)
+  /// Papers the asset needs, each marked when received: [{ name, received }].
+  documents   Json        @default("[]")
+  notes       String?
+  updatedAt   DateTime    @updatedAt
+  createdAt   DateTime    @default(now())
+  deletedAt   DateTime?
+  legalCase   LegalCase   @relation(fields: [caseId], references: [id])
+
+  @@index([caseId])
+}
+
+enum AssetStatus {
+  VERIFYING
+  VERIFIED
+  IN_TRANSFER
+  TRANSFERRED
+  CLOSED
+}
+
+model EstateDebt {
+  id        String    @id @default(cuid())
+  caseId    String
+  creditor  String
+  amount    Decimal   @db.Decimal(14, 2)
+  status    String    @default("OPEN")
+  notes     String?
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+  legalCase LegalCase @relation(fields: [caseId], references: [id])
+
+  @@index([caseId])
+}
+
+/// Dozens of similar claims for one client, reviewed and updated together.
+model CaseGroup {
+  id          String      @id @default(cuid())
+  name        String
+  clientId    String
+  description String?
+  createdById String
+  createdAt   DateTime    @default(now())
+  deletedAt   DateTime?
+  cases       LegalCase[]
+}
+
+/// A change the court made to a case, read from an uploaded court notice (or, later, an official feed).
+/// Nothing in the case changes until a lawyer applies it.
+model CourtChange {
+  id               String            @id @default(cuid())
+  caseId           String?
+  origin           String            @default("UPLOAD")
+  kind             CourtChangeKind
+  caseReference    String?
+  hearingId        String?
+  oldValue         String?
+  newStartsAt      DateTime?
+  newStatus        String?
+  excerpt          String
+  sourceDocumentId String?
+  status           CourtChangeStatus @default(PENDING)
+  createdById      String
+  appliedById      String?
+  appliedAt        DateTime?
+  messageId        String?
+  createdAt        DateTime          @default(now())
+  legalCase        LegalCase?        @relation(fields: [caseId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([caseId])
+}
+
+enum CourtChangeKind {
+  HEARING_DATE
+  NEW_HEARING
+  STATUS
+}
+
+enum CourtChangeStatus {
+  PENDING
+  APPLIED
+  DISMISSED
 }

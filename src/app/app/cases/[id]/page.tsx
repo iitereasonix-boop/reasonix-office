@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowRight, Bot, CalendarPlus, Copy, ExternalLink, Landmark, CheckSquare, ClipboardPlus, Eye, FileEdit, Gavel, History, MessageCircle, Pencil, Plus, Receipt, Trash2, Upload } from "lucide-react";
+import { Archive, ArrowRight, Bot, CalendarPlus, Copy, ExternalLink, Landmark, CheckSquare, ClipboardPlus, Eye, FileEdit, Gavel, History, MessageCircle, Pencil, Plus, Receipt, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useRef, useState } from "react";
 import { useUser } from "@/components/AppShell";
 import { CaseCosts } from "@/components/CaseCosts";
+import { ApprovalsCard, ClaimsCard, ClosingModal, CorrespondentsCard, DocumentToolsBar, EstateCard, FilingsCard, OriginalsCard, ServiceCard } from "@/components/CaseWorkflows";
 import { actionLabel, statusTone } from "@/components/case-status";
 import {
   caseStatuses, caseTypes, Confirm, copyText, courts, Modal, documentCategories, DOCUMENT_ACCEPT, DocumentViewer, draftKinds, draftStatuses, Empty, formatDate, formatDateTime, FormModal, Loader, messageStatuses, money, PageHead, Pill, request, send, updateKinds, useData, type Field,
@@ -14,7 +15,7 @@ import {
 type Hearing = { id: string; startsAt: string; purpose: string | null; courtroom: string | null; judge: string | null; notes: string | null; decision: string | null; nextStartsAt: string | null };
 type CaseFile = {
   id: string; caseNumber: string; title: string; summary: string | null; type: string; court: string; courtCity: string | null; status: string;
-  opposingParties: string[]; privateNotes: string | null; fees: string | null;
+  opposingParties: string[]; privateNotes: string | null; fees: string | null; estimatedMinutes: number | null; archivedAt: string | null;
   mojCourt: string | null; mojJurisdiction: string | null; mojRegistry: string | null; mojNumber: string | null; mojYear: number | null;
   client: { id: string; name: string; phone: string; nationalId: string | null; whatsappOptOutAt: string | null };
   assignedLawyer: { name: string }; traineeLawyer: { name: string } | null;
@@ -35,7 +36,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
   const user = useUser();
   const router = useRouter();
   const { data, error, reload } = useData<{ case: CaseFile; timeline: { id: string; action: string; createdAt: string; user: { name: string } }[] }>(`/api/cases?id=${id}`);
-  const [modal, setModal] = useState<"" | "hearing" | "edit" | "update" | "remove" | "invoice" | "moj">("");
+  const [modal, setModal] = useState<"" | "hearing" | "edit" | "update" | "remove" | "invoice" | "moj" | "closing">("");
   const [copied, setCopied] = useState<"" | "done" | "failed">("");
   const [editingHearing, setEditingHearing] = useState<Hearing | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
@@ -87,6 +88,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
           <div className="head-actions">
             {office && <button className="btn btn-gold" onClick={() => setModal("update")}><ClipboardPlus size={17} /> إضافة تحديث</button>}
             <Link className="btn btn-gold" href={`/app/assistant?case=${file.id}`}><Bot size={17} /> اسأل المساعد</Link>
+            {office && <button className="btn btn-ghost" onClick={() => setModal("closing")}><Archive size={16} /> {file.archivedAt ? "مؤرشفة" : "إغلاق القضية"}</button>}
             {senior && <button className="btn btn-ghost" onClick={() => setModal("edit")}><Pencil size={16} /> تعديل</button>}
             {senior && <button className="btn btn-ghost" onClick={() => setModal("remove")}><Trash2 size={16} /> حذف</button>}
           </div>
@@ -100,7 +102,8 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
             <div><dt>النوع</dt><dd>{caseTypes[file.type]}</dd></div>
             <div><dt>المحكمة</dt><dd>{courts[file.court]}{file.courtCity ? ` ${file.courtCity}` : ""}</dd></div>
             <div><dt>رقم القضية في الوزارة</dt><dd>{file.mojNumber && file.mojYear ? <span dir="ltr">{file.mojNumber}/{file.mojYear}</span> : <span className="muted">غير مدخل</span>}<button className="link-btn moj-btn" onClick={() => setModal("moj")}><Landmark size={14} /> استعلم بالوزارة</button></dd></div>
-            <div><dt>الحالة</dt><dd><Pill tone={statusTone(file.status)}>{caseStatuses[file.status]}</Pill></dd></div>
+            <div><dt>الحالة</dt><dd><Pill tone={statusTone(file.status)}>{caseStatuses[file.status]}</Pill>{file.archivedAt && <> <Pill>مؤرشفة {formatDate(file.archivedAt)}</Pill></>}</dd></div>
+            {file.estimatedMinutes && <div><dt>تقدير الوقت</dt><dd>{Math.round(file.estimatedMinutes / 60)} ساعة</dd></div>}
             <div><dt>المحامي المسؤول</dt><dd>{file.assignedLawyer.name}</dd></div>
             {file.traineeLawyer && <div><dt>المتدرب</dt><dd>{file.traineeLawyer.name}</dd></div>}
             {file.opposingParties.length > 0 && <div><dt>الخصوم</dt><dd>{file.opposingParties.join("، ")}</dd></div>}
@@ -137,6 +140,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
             <input type="file" hidden ref={fileInput} accept={DOCUMENT_ACCEPT} onChange={upload} />
           </header>
           {uploadError && <div className="notice notice-error">{uploadError}</div>}
+          <DocumentToolsBar documents={file.documents} onChanged={reload} />
           {file.documents.length === 0 ? <Empty title="لا توجد مستندات" /> : (
             <ul className="rows">{file.documents.map((document) => (
               <li key={document.id}>
@@ -201,6 +205,13 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
         )}
 
         <CaseCosts caseId={file.id} />
+        <FilingsCard caseId={file.id} drafts={file.drafts} />
+        <ServiceCard caseId={file.id} opposing={file.opposingParties} />
+        <OriginalsCard caseId={file.id} />
+        <ApprovalsCard caseId={file.id} />
+        <ClaimsCard caseId={file.id} />
+        <CorrespondentsCard caseId={file.id} documents={file.documents} />
+        <EstateCard caseId={file.id} startOpen={file.type === "PERSONAL_STATUS"} />
 
         <section className="card">
           <header className="card-head"><h2><History size={18} /> السجل الزمني</h2></header>
@@ -213,6 +224,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
       </div>
 
       {viewing && <DocumentViewer id={viewing} onClose={() => setViewing(null)} />}
+      {modal === "closing" && <ClosingModal caseId={file.id} onClose={() => setModal("")} onArchived={reload} />}
       {modal === "update" && (
         <FormModal
           title="إضافة تحديث"
@@ -246,11 +258,12 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
             { name: "mojNumber", label: "رقم القضية في الوزارة", dir: "ltr", defaultValue: file.mojNumber ?? undefined },
             { name: "mojYear", label: "السنة", type: "number", defaultValue: file.mojYear ? String(file.mojYear) : undefined },
             { name: "fees", label: "الأتعاب بالدينار", type: "number", defaultValue: file.fees ?? undefined },
+            { name: "estimatedHours", label: "تقدير الوقت بالساعات", type: "number", defaultValue: file.estimatedMinutes ? String(Math.round(file.estimatedMinutes / 60)) : undefined },
             { name: "summary", label: "موجز القضية", type: "textarea", defaultValue: file.summary ?? undefined },
             { name: "privateNotes", label: "ملاحظات خاصة", type: "textarea", defaultValue: file.privateNotes ?? undefined },
           ]}
           onClose={() => setModal("")}
-          onSubmit={async (values) => { await send(`/api/cases?id=${file.id}`, "PATCH", values); await reload(); }}
+          onSubmit={async ({ estimatedHours, ...values }) => { await send(`/api/cases?id=${file.id}`, "PATCH", { ...values, estimatedMinutes: estimatedHours ? Math.round(Number(estimatedHours) * 60) : undefined }); await reload(); }}
         />
       )}
       {modal === "invoice" && (

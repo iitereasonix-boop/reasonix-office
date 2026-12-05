@@ -27,7 +27,7 @@ function Hearings() {
 
   return (
     <>
-      <PageHead title="الجلسات" subtitle={date ? `جلسات يوم ${date.replaceAll("-", "/")}` : "الجلسات القادمة للقضايا المتاحة لك."} action={<div className="head-actions"><a className="btn btn-ghost" href="/api/calendar"><Download size={16} /> تصدير ICS</a>{canEdit && <button className="btn btn-gold" onClick={() => setCreating(true)}><Plus size={17} /> تسجيل جلسة</button>}</div>} />
+      <PageHead title="الجلسات" subtitle={date ? `جلسات يوم ${date.replaceAll("-", "/")}` : "الجلسات القادمة للقضايا المتاحة لك."} action={<div className="head-actions"><Link className="btn btn-ghost" href="/app/hearings/clashes">التعارضات والبدلاء</Link><a className="btn btn-ghost" href="/api/calendar"><Download size={16} /> تصدير ICS</a>{canEdit && <button className="btn btn-gold" onClick={() => setCreating(true)}><Plus size={17} /> تسجيل جلسة</button>}</div>} />
       <div className="filters">
         <input type="date" value={date} onChange={(event) => setDate(event.target.value)} aria-label="التاريخ" />
         {date && <button className="btn btn-ghost btn-sm" onClick={() => setDate("")}><X size={15} /> كل المواعيد</button>}

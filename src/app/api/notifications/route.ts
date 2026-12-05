@@ -2,6 +2,7 @@ import { Role } from "@prisma/client";
 import { route, staffRoles } from "@/lib/api";
 import { withDatabaseAccess } from "@/lib/auth";
 import { addDays, ammanDayStart } from "@/lib/dates";
+import { clashesFor } from "@/lib/office-data";
 
 // Alerts are derived from live records, so one clears itself once its cause is handled.
 export const GET = route(staffRoles, async (user) => {
@@ -32,7 +33,31 @@ export const GET = route(staffRoles, async (user) => {
     const inbound = seesRequests ? await tx.message.count({ where: { deletedAt: null, direction: "INBOUND", createdAt: { gte: addDays(now, -1) } } }) : 0;
     const requests = seesRequests ? await tx.consultationRequest.count({ where: { status: "NEW" } }) : 0;
 
+    // Office workflows.
+    const clashes = await clashesFor(tx, start, addDays(start, 14), user.id);
+    const coverageAsks = await tx.hearingCoverage.count({ where: { toUserId: user.id, status: "PENDING" } });
+    const handedOver = await tx.handoverItem.count({ where: { toUserId: user.id, acknowledgedAt: null } });
+    const answered = seesRequests ? await tx.clientApproval.count({ where: { respondedAt: { gte: addDays(now, -3) } } }) : 0;
+    const lateFilings = await tx.filing.count({ where: { deletedAt: null, status: "READY", dueAt: { lt: addDays(start, 2) }, legalCase: { deletedAt: null } } });
+    const courtChanges = seesRequests ? await tx.courtChange.count({ where: { status: "PENDING" } }) : 0;
+    const expiring = await tx.expiringDocument.findMany({ where: { deletedAt: null, responsibleId: user.id, expiresAt: { lt: addDays(start, 90) } }, select: { expiresAt: true, remindDays: true } });
+    const renewals = expiring.filter((item) => item.expiresAt.getTime() - now.getTime() <= item.remindDays * 86_400_000).length;
+    const correspondentReports = seesRequests ? await tx.correspondentAssignment.count({ where: { status: "DONE", resultAt: { gte: addDays(now, -3) } } }) : 0;
+    const reportsToApprove = user.role === Role.SENIOR_LAWYER ? await tx.clientReport.count({ where: { status: "DRAFT", createdById: { not: user.id } } }) : 0;
+    const watches = await tx.lawWatch.findMany({ where: { userId: user.id }, select: { lastSeenAt: true, source: { select: { id: true, title: true, revisions: { orderBy: { detectedAt: "desc" }, take: 1, select: { detectedAt: true } } } } } });
+    const lawChanges = watches.filter((watch) => watch.source.revisions[0] && watch.source.revisions[0].detectedAt > watch.lastSeenAt);
+
     return [
+      ...clashes.slice(0, 3).map((clash) => ({ id: `c-${clash.first.hearingId}-${clash.second.hearingId}`, tone: "critical", title: `تضارب جلستين: ${clash.first.caseNumber} و${clash.second.caseNumber} بفارق ${clash.minutesApart} دقيقة`, at: clash.first.startsAt, href: "/app/hearings/clashes" })),
+      ...(coverageAsks ? [{ id: "coverage", tone: "warning", title: `${coverageAsks} طلب تغطية جلسة بانتظار تأكيدك`, at: null, href: "/app/hearings/clashes" }] : []),
+      ...(handedOver ? [{ id: "handover", tone: "warning", title: `${handedOver} ملف أو مهمة سُلّمت لك بانتظار تأكيد الاستلام`, at: null, href: "/app/handover" }] : []),
+      ...(courtChanges ? [{ id: "court-changes", tone: "warning", title: `${courtChanges} تحديث من المحكمة بانتظار اعتمادك`, at: null, href: "/app/court-changes" }] : []),
+      ...(lateFilings ? [{ id: "filings", tone: "warning", title: `${lateFilings} مذكرة أو طلب جاهز لم يُسجل إيداعه وموعده قريب`, at: null, href: "/app/filings" }] : []),
+      ...(answered ? [{ id: "approvals", tone: "info", title: `${answered} رد جديد من الموكلين على طلبات الموافقة`, at: null, href: "/app/cases" }] : []),
+      ...(renewals ? [{ id: "expiries", tone: "warning", title: `${renewals} وثيقة تحتاج تجديداً قريباً`, at: null, href: "/app/expiries" }] : []),
+      ...(correspondentReports ? [{ id: "correspondents", tone: "info", title: `${correspondentReports} نتيجة جديدة من المحامين المراسلين`, at: null, href: "/app/correspondents" }] : []),
+      ...(reportsToApprove ? [{ id: "client-reports", tone: "info", title: `${reportsToApprove} تقرير شهري بانتظار اعتمادك`, at: null, href: "/app/client-reports" }] : []),
+      ...lawChanges.slice(0, 3).map((watch) => ({ id: `law-${watch.source.id}`, tone: "info", title: `تعديل جديد على ${watch.source.title}`, at: watch.source.revisions[0].detectedAt, href: `/app/library?watch=${watch.source.id}` })),
       ...hearings.map((hearing) => ({ id: `h-${hearing.id}`, tone: "info", title: `جلسة القضية ${hearing.legalCase.caseNumber}`, at: hearing.startsAt, href: `/app/cases/${hearing.legalCase.id}` })),
       ...appeals.map((judgment) => {
         const days = Math.round(((judgment.appealDeadline as Date).getTime() - start.getTime()) / 86_400_000);

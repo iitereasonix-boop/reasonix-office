@@ -5,6 +5,7 @@ import { Role, type Prisma } from "@prisma/client";
 import { chromium, type Page } from "playwright";
 import { normalizeArabic } from "../src/lib/text";
 import { officialArticleText } from "../src/lib/legal";
+import { diffArticles } from "../src/lib/workflows";
 import { prisma } from "../src/lib/prisma";
 
 const PORTAL_URL = "https://www.lob.gov.jo";
@@ -189,6 +190,18 @@ async function syncRecord(record: PortalRecord, page: Page) {
       },
       select: { id: true },
     });
+    // A text that changed since the last sync is kept as a revision, compared article by article.
+    const previous = await tx.legalArticle.findMany({ where: { sourceId: source.id }, select: { number: true, text: true } });
+    const changes = previous.length && articles.length ? diffArticles(previous, articles) : [];
+    if (changes.length) {
+      await tx.lawRevision.create({
+        data: {
+          sourceId: source.id, origin: "official", recordedById: IMPORTER_ACTOR_ID, reference, publishedAt: law.Magazine_Date ?? null,
+          changes, added: changes.filter((item) => item.kind === "added").length, removed: changes.filter((item) => item.kind === "removed").length, changed: changes.filter((item) => item.kind === "changed").length,
+        },
+      });
+      console.info(`تعديل على ${title}: ${changes.length} مادة تغيّرت.`);
+    }
     await tx.legalArticle.deleteMany({ where: { sourceId: source.id } });
     await tx.legalArticle.createMany({
       data: articles.map((article) => ({
@@ -271,6 +284,25 @@ async function main() {
         articles: readableArticles,
         officialUrl: sourceUrl(record),
       }));
+      return;
+    }
+
+    // --watched re-reads only the laws someone in the office follows, straight from their official ids.
+    if (process.argv.includes("--watched")) {
+      const watched = await withImporterAccess((tx) => tx.legalSource.findMany({
+        where: { deletedAt: null, officialKey: { not: null }, watches: { some: {} } },
+        select: { title: true, officialKey: true, officialUrl: true, officialType: true, officialStatus: true, officialNumber: true, officialYear: true },
+      }));
+      for (const source of watched) {
+        const [type, id] = (source.officialKey ?? "").split(":").map(Number);
+        if (!Number.isInteger(type) || !Number.isInteger(id)) continue;
+        await delay(SEARCH_PAGE_DELAY_MS);
+        await syncRecord({
+          pmk_ID: id, Type: type, isMod: /isMod=true/.test(source.officialUrl ?? ""), Name: source.title, Number: source.officialNumber ?? 0,
+          Year: source.officialYear ?? 0, Status_AR: source.officialStatus ?? "", TypeArName: source.officialType ?? "",
+        }, page);
+      }
+      console.info(`تحقق من ${watched.length} تشريعاً متابَعاً.`);
       return;
     }
 

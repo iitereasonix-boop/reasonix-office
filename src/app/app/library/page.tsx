@@ -1,8 +1,9 @@
 "use client";
 
-import { AlertCircle, BookOpen, Download, Eye, FileText, Plus, Search, Trash2, Upload } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { AlertCircle, BookOpen, History, Download, Eye, FileText, Plus, Search, Trash2, Upload } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useUser } from "@/components/AppShell";
+import { RevisionsModal, useLawWatches, WatchButton, WatchedLaws } from "@/components/LawWatch";
 import { Confirm, DOCUMENT_ACCEPT, Empty, formatDate, Loader, Modal, PageHead, request, useData } from "@/components/ui";
 
 type Source = {
@@ -104,6 +105,15 @@ export default function LibraryPage() {
   const [viewing, setViewing] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [removing, setRemoving] = useState<Source | null>(null);
+  const { data: watched, reload: reloadWatches } = useLawWatches();
+  const [revisions, setRevisions] = useState<{ id: string; title: string } | null>(null);
+  const watching = new Set(watched?.watches.map((watch) => watch.source.id) ?? []);
+  // Opening an alert about a changed law lands here with ?watch=<id>.
+  useEffect(() => {
+    const target = new URLSearchParams(window.location.search).get("watch");
+    const watch = watched?.watches.find((item) => item.source.id === target);
+    if (watch) setRevisions({ id: watch.source.id, title: watch.source.title });
+  }, [watched]);
   const { data: detail } = useData<Detail>(viewing ? `/api/library?id=${viewing}` : null);
   const senior = user.role === "SENIOR_LAWYER";
   const normalizedQuery = query.trim().toLocaleLowerCase("ar");
@@ -115,6 +125,7 @@ export default function LibraryPage() {
     <>
       <PageHead title="المكتبة القانونية" subtitle="يستند المساعد إلى النصوص المرفوعة هنا فقط، لا إلى ذاكرته." action={senior && <button className="btn btn-gold" onClick={() => setAdding(true)}><Plus size={17} /> إضافة نص أو ملف</button>} />
       {notice && <div className="notice notice-gold" role="status" onClick={() => setNotice("")}><AlertCircle size={16} />{notice}</div>}
+      <WatchedLaws watches={watched?.watches ?? []} onOpen={(id, title) => setRevisions({ id, title })} />
       <section className="card">
         {!data ? <Loader error={error} retry={reload} /> : data.sources.length === 0 ? <Empty title="لا توجد نصوص قانونية" hint="ارفع القوانين (PDF أو Word) أو الصق نصها من مصدر معتمد ليستطيع المساعد الاستناد إليها." icon={<BookOpen size={28} />} /> : (
           <>
@@ -138,6 +149,8 @@ export default function LibraryPage() {
               </span>
               <span className="row-actions">
                 {source._count.articles > 0 && <button className="icon-btn" aria-label={`عرض ${source.title}`} onClick={() => setViewing(source.id)}><Eye size={16} /></button>}
+                <WatchButton sourceId={source.id} watching={watching.has(source.id)} onChanged={reloadWatches} />
+                {(watching.has(source.id) || senior) && <button className="icon-btn" aria-label={`تعديلات ${source.title}`} title="التعديلات" onClick={() => setRevisions({ id: source.id, title: source.title })}><History size={16} /></button>}
                 {source.fileName && <a className="icon-btn" aria-label={`تنزيل ${source.fileName}`} href={`/api/library?file=${source.id}&download=1`}><Download size={16} /></a>}
                 {senior && <button className="icon-btn" aria-label={`حذف ${source.title}`} onClick={() => setRemoving(source)}><Trash2 size={15} /></button>}
               </span>
@@ -157,6 +170,7 @@ export default function LibraryPage() {
           )}
         </Modal>
       )}
+      {revisions && <RevisionsModal sourceId={revisions.id} title={revisions.title} senior={senior} onClose={() => setRevisions(null)} onChanged={async () => { await reload(); await reloadWatches(); }} />}
       {removing && <Confirm title="حذف النص" body={`حذف «${removing.title}» من المكتبة؟`} action="حذف" danger onClose={() => setRemoving(null)} onConfirm={async () => { await request(`/api/library?id=${removing.id}`, { method: "DELETE" }); await reload(); }} />}
     </>
   );

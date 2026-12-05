@@ -125,3 +125,38 @@ test("expenses are office-only and billing them is senior-only", async () => {
     assert.equal((await db.query(`UPDATE "CaseExpense" SET "invoiceId" = NULL WHERE id = 'e2'`)).rowCount, 0);
   });
 });
+
+test("office workflow records follow the case: a trainee sees only those of assigned cases", async () => {
+  const other = await as("SENIOR_LAWYER", ids.senior, async () => (await db.query(`SELECT id FROM "LegalCase" WHERE "caseNumber" <> '2026/124' LIMIT 1`)).rows[0].id);
+  const mine = await as("SENIOR_LAWYER", ids.senior, async () => (await db.query(`SELECT id FROM "LegalCase" WHERE "caseNumber" = '2026/124'`)).rows[0].id);
+  await as("SENIOR_LAWYER", ids.senior, async () => {
+    for (const caseId of [other, mine]) {
+      await db.query(`INSERT INTO "OriginalDocument" (id, "caseId", kind, title, "deliveredBy", "receivedAt", location, "receivedById") VALUES ($1, $2, 'CONTRACT', 'عقد', 'الموكل', now(), 'الخزنة', $3)`, [`orig-${caseId}`, caseId, ids.senior]);
+      await db.query(`INSERT INTO "Filing" (id, "caseId", title, "createdById", "updatedAt") VALUES ($1, $2, 'مذكرة', $3, now())`, [`fil-${caseId}`, caseId, ids.senior]);
+    }
+    await db.query("SAVEPOINT trainee");
+    await db.query("SELECT set_config('app.user_role', 'TRAINEE_LAWYER', true), set_config('app.user_id', $1, true)", [ids.trainee]);
+    assert.deepEqual((await db.query(`SELECT "caseId" FROM "OriginalDocument" WHERE id LIKE 'orig-%'`)).rows.map((row) => row.caseId), [mine]);
+    assert.deepEqual((await db.query(`SELECT "caseId" FROM "Filing" WHERE id LIKE 'fil-%'`)).rows.map((row) => row.caseId), [mine]);
+    await db.query("SELECT set_config('app.user_role', 'CLIENT', true), set_config('app.user_id', 'portal-user', true), set_config('app.client_id', $1, true)", [ids.clientId]);
+    assert.equal(await count("OriginalDocument"), 0, "clients never see the office's registers");
+    assert.equal(await count("Filing"), 0);
+  });
+});
+
+test("a client approval keeps the wording the client saw", () => as("SENIOR_LAWYER", ids.senior, async () => {
+  const caseId = (await db.query(`SELECT id FROM "LegalCase" WHERE "caseNumber" = '2026/124'`)).rows[0].id;
+  await db.query(`INSERT INTO "ClientApproval" (id, "caseId", "clientId", kind, title, body, "requestedById") VALUES ('appr-1', $1, $2, 'SETTLEMENT', 'عرض تسوية', 'نص العرض كما أرسل للموكل', $3)`, [caseId, ids.clientId, ids.senior]);
+  await db.query("SAVEPOINT s");
+  await assert.rejects(db.query(`UPDATE "ClientApproval" SET body = 'نص آخر' WHERE id = 'appr-1'`));
+  await db.query("ROLLBACK TO s");
+}));
+
+test("an approved claim statement cannot be changed", () => as("SENIOR_LAWYER", ids.senior, async () => {
+  const caseId = (await db.query(`SELECT id FROM "LegalCase" WHERE "caseNumber" = '2026/124'`)).rows[0].id;
+  await db.query(`INSERT INTO "MoneyClaim" (id, "caseId", title, principal, "startsOn", "createdById") VALUES ('claim-1', $1, 'دين', 1000, now(), $2)`, [caseId, ids.senior]);
+  await db.query(`INSERT INTO "ClaimStatement" (id, "claimId", "asOf", total, lines, "approvedById") VALUES ('st-1', 'claim-1', now(), 1000, '{}', $1)`, [ids.senior]);
+  // No UPDATE or DELETE policy, and a trigger behind it: the approved figures stay as approved.
+  for (const sql of [`UPDATE "ClaimStatement" SET total = 1 WHERE id = 'st-1'`, `DELETE FROM "ClaimStatement" WHERE id = 'st-1'`]) assert.equal((await db.query(sql)).rowCount, 0, sql);
+  assert.equal(Number((await db.query(`SELECT total FROM "ClaimStatement" WHERE id = 'st-1'`)).rows[0].total), 1000);
+}));

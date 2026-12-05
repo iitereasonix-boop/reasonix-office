@@ -11,6 +11,7 @@ const createSchema = z.object({
   dueAt: z.string().datetime().optional(),
   assigneeId: z.string().optional(),
   caseId: z.string().optional(),
+  estimatedMinutes: z.number().int().positive().max(100_000).optional(),
 });
 const updateSchema = z.object({ completed: z.boolean().optional(), title: z.string().trim().min(2).max(200).optional(), priority: z.nativeEnum(TaskPriority).optional() });
 

@@ -10,6 +10,10 @@ import { mojCaseNumber, proposeDeadline, ruleApplies, type Closure } from "../sr
 import { buildCalendar } from "../src/lib/ics";
 import { hearingDate, verifyExtraction } from "../src/lib/intake";
 import { splitArticles } from "../src/lib/legal";
+import {
+  applyRedaction, claimStatement, compareScan, detectSensitive, diffArticles, findClashes, findDuplicates, mergedAliases, parseCourtNotice, partyKey,
+  preFilingCheck, profitability, referenceMatches, serviceState, workload,
+} from "../src/lib/workflows";
 import { htmlToText, readWebPage } from "../src/lib/assistant/web";
 import { findConflicts, matchClient, nameSimilarity } from "../src/lib/matching";
 import { normalizeArabic, searchTerms, whatsappNumber } from "../src/lib/text";
@@ -374,4 +378,114 @@ test("closed sections block their pages and API calls", () => {
   assert.equal(deniedApi(["cases"], "/api/cases", "POST")?.key, "cases");
   assert.equal(deniedApi(["reports"], "/api/reports/x", "GET")?.key, "reports");
   assert.equal(deniedApi([], "/api/reports", "GET"), undefined);
+});
+
+test("hearing clashes: same lawyer, different courts, close together", () => {
+  const at = (hours: number) => new Date(Date.UTC(2026, 11, 7, 6 + hours));
+  const base = { attendeeId: "u1", placeLabel: "" };
+  const clashes = findClashes([
+    { ...base, hearingId: "h1", caseId: "c1", caseNumber: "1", startsAt: at(0), place: "صلح عمان" },
+    { ...base, hearingId: "h2", caseId: "c2", caseNumber: "2", startsAt: at(1), place: "بدايه اربد" },
+    { ...base, hearingId: "h3", caseId: "c3", caseNumber: "3", startsAt: at(1), place: "صلح عمان", attendeeId: "u2" },
+  ]);
+  assert.equal(clashes.length, 1);
+  assert.deepEqual([clashes[0].first.hearingId, clashes[0].second.hearingId], ["h1", "h2"]);
+  assert.equal(findClashes([
+    { ...base, hearingId: "a", caseId: "c", caseNumber: "1", startsAt: at(0), place: "صلح عمان" },
+    { ...base, hearingId: "b", caseId: "d", caseNumber: "2", startsAt: at(1), place: "صلح عمان" },
+  ]).length, 0, "two hearings in the same court are not a clash");
+});
+
+test("duplicate parties: company words and aliases", () => {
+  assert.equal(partyKey("شركة النور للتجارة"), partyKey("النور للتجارة"));
+  const pairs = findDuplicates([{ id: "a", name: "شركة النور للتجارة" }, { id: "b", name: "النور للتجارة" }, { id: "c", name: "محمد علي" }]);
+  assert.equal(pairs.length, 1);
+  // «شركة النور» is the same party key as «النور», so it is not kept twice.
+  assert.deepEqual(mergedAliases({ id: "a", name: "النور", aliases: ["نور"] }, { id: "b", name: "شركة النور", aliases: ["نور", "Al Noor"] }), ["نور", "Al Noor"]);
+});
+
+test("redaction finds and removes national ids, accounts and phones in either digit form", () => {
+  const text = "الرقم الوطني ٩٨٧١٠٢٣٤٥٦ وحسابه JO94CBJO0010000000000131000302 وهاتفه 0791234567";
+  const kinds = detectSensitive(text).map((item) => item.kind);
+  assert.ok(kinds.includes("nationalId"));
+  assert.ok(kinds.includes("account"));
+  assert.ok(kinds.includes("phone"));
+  const { text: redacted, count } = applyRedaction(text, ["9871023456", "0791234567"]);
+  assert.equal(count, 2);
+  assert.ok(!redacted.includes("٩٨٧١٠٢٣٤٥٦") && !redacted.includes("0791234567"));
+});
+
+test("law revisions are compared article by article", () => {
+  const changes = diffArticles([{ number: "1", text: "أ" }, { number: "2", text: "ب" }], [{ number: "1", text: "أ" }, { number: "2", text: "ج" }, { number: "3", text: "د" }]);
+  assert.deepEqual(changes.map((item) => `${item.number}:${item.kind}`).sort(), ["2:changed", "3:added"]);
+});
+
+test("profitability and workload", () => {
+  const money = profitability({ minutes: 600, estimatedMinutes: 300, collected: 1000, expenses: 100, billedExpenses: 100 });
+  assert.equal(money.perHour, 100);
+  assert.equal(money.overEstimate, true);
+  assert.equal(money.overrunPercent, 100);
+  assert.equal(workload({ hearings: 30, tasks: [], filings: 0, deadlines: 0 }).level, "high");
+  assert.equal(workload({ hearings: 1, tasks: [{ estimatedMinutes: 30 }], filings: 0, deadlines: 0 }).level, "low");
+});
+
+test("claim statement: simple interest, payment to fees then interest then principal", () => {
+  const result = claimStatement({
+    principal: 1000, startsOn: new Date("2026-01-01T00:00:00Z"), annualRate: 36.5,
+    entries: [{ kind: "FEE", on: new Date("2026-01-01T00:00:00Z"), amount: 50 }, { kind: "PAYMENT", on: new Date("2026-01-11T00:00:00Z"), amount: 100 }],
+  }, new Date("2026-01-11T00:00:00Z"));
+  // 10 days at 0.1% a day = 10 interest; the 100 settles 50 fees, 10 interest, 40 principal.
+  assert.equal(result.totals.principal, 960);
+  assert.equal(result.totals.interest, 0);
+  assert.equal(result.totals.fees, 0);
+  assert.equal(result.totals.total, 960);
+});
+
+test("scan comparison flags changed amounts", () => {
+  const differences = compareScan([{ page: 1, text: "يدفع الطرف الثاني مبلغ 5,000 دينار بتاريخ 1/2/2026." }], [{ page: 1, text: "يدفع الطرف الثاني مبلغ 3,000 دينار بتاريخ 1/2/2026." }]);
+  assert.ok(differences.some((item) => item.kind === "amount"));
+});
+
+test("court notices: case reference, new date and matching", () => {
+  const notice = parseCourtNotice("محكمة صلح حقوق عمان، القضية رقم 1234/2026، تقرر تأجيل الجلسة إلى يوم 15/12/2026 الساعة 10:30");
+  assert.deepEqual(notice.references, ["1234/2026"]);
+  assert.equal(notice.dates.length, 1);
+  assert.equal(new Date(notice.dates[0].iso).toISOString(), "2026-12-15T07:30:00.000Z");
+  assert.ok(referenceMatches("1234/2026", { caseNumber: "X", mojNumber: "1234", mojYear: 2026 }));
+  assert.ok(!referenceMatches("1234/2025", { caseNumber: "X", mojNumber: "1234", mojYear: 2026 }));
+});
+
+test("pre-filing check: missing exhibit, case number, amount and unreadable page", () => {
+  const notes = preFilingCheck(
+    { id: "m", title: "لائحة", pages: [{ page: 1, text: "لائحة دعوى في القضية رقم 100/2026" }, { page: 2, text: "القضية رقم 101/2026. نطالب بمبلغ 5000 دينار كما في المبرز رقم 1 والمبرز رقم 2" }] },
+    [{ id: "a", title: "كشف حساب", pages: [{ page: 1, text: "كشف حساب المجموع 4500 دينار" }] }],
+  );
+  const text = notes.map((note) => note.message).join(" | ");
+  assert.ok(notes.length >= 2, text);
+  assert.ok(/مبرز|المبرز/.test(text), text);
+  assert.ok(/100\/2026|101\/2026/.test(text), text);
+  const blank = preFilingCheck({ id: "m", title: "لائحة", pages: [{ page: 1, text: "نص كاف لقراءة اللائحة بشكل كامل وواضح" }] }, [{ id: "s", title: "مسح", pages: [{ page: 1, text: "..." }] }]);
+  assert.ok(blank.some((note) => note.docId === "s"));
+});
+
+test("service of process state", () => {
+  const now = Date.parse("2026-12-05T00:00:00Z");
+  assert.equal(serviceState({ servedAt: new Date(now), attempts: [] }, now), "served");
+  assert.equal(serviceState({ servedAt: null, attempts: [] }, now), "not-started");
+  assert.equal(serviceState({ servedAt: null, attempts: [{ result: "NOT_FOUND", attemptedAt: new Date(now) }] }, now), "follow-up");
+});
+
+test("court notices: year-first case numbers match too", () => {
+  const notice = parseCourtNotice("القضية رقم 2026/124 تأجيل إلى 20/12/2026");
+  assert.deepEqual(notice.references, ["2026/124"]);
+  assert.ok(referenceMatches(notice.references[0], { caseNumber: "2026/124" }));
+  assert.ok(referenceMatches("124/2026", { caseNumber: "2026/124" }));
+  assert.ok(!referenceMatches("2026/125", { caseNumber: "2026/124" }));
+});
+
+test("pre-filing check treats 124/2026 and 2026/124 as the same case", () => {
+  const notes = preFilingCheck({ id: "m", title: "x", pages: [{ page: 1, text: "لائحة دعوى في القضية رقم 2026/124 مقدمة من الموكل" }, { page: 2, text: "في القضية رقم 124/2026 نطلب الحكم، وفي الدعوى رقم 2026/130 كذلك" }] }, []);
+  const numbers = notes.filter((note) => note.message.includes("الغلاف"));
+  assert.equal(numbers.length, 1);
+  assert.ok(numbers[0].message.includes("2026/130"));
 });

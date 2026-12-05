@@ -1,12 +1,15 @@
 "use client";
 
-import { CalendarDays, LogOut, ShieldCheck } from "lucide-react";
+import { CalendarDays, Check, FileText, Handshake, LogOut, ShieldCheck, X } from "lucide-react";
+import { approvalStatuses } from "@/components/workflow-labels";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Brand } from "@/components/brand";
-import { ApiError, caseStatuses, caseTypes, courts, formatDateTime, Pill, request, send } from "@/components/ui";
+import { ApiError, caseStatuses, caseTypes, courts, formatDate, formatDateTime, money, Pill, request, send } from "@/components/ui";
 
-type Portal = { name: string; cases: { id: string; caseNumber: string; title: string; status: string; type: string; court: string; courtCity: string | null; hearings: { id: string; startsAt: string; purpose: string | null; courtroom: string | null }[] }[] };
+type Approval = { id: string; kind: string; title: string; body: string; amount: string | null; status: string; responseNote: string | null; respondedAt: string | null; createdAt: string; legalCase: { caseNumber: string } };
+type Report = { id: string; month: string; title: string; body: string; sharedAt: string | null };
+type Portal = { approvals: Approval[]; reports: Report[]; name: string; cases: { id: string; caseNumber: string; title: string; status: string; type: string; court: string; courtCity: string | null; hearings: { id: string; startsAt: string; purpose: string | null; courtroom: string | null }[] }[] };
 
 export default function PortalPage() {
   const [data, setData] = useState<Portal | null>(null);
@@ -62,6 +65,7 @@ export default function PortalPage() {
       <main className="portal">
         <header className="portal-head"><Brand subtitle="بوابة العملاء" size={46} /><button className="btn btn-ghost btn-sm" onClick={logout}><LogOut size={15} /> خروج</button></header>
         <h1>أهلاً {data.name}</h1>
+        {data.approvals.filter((item) => item.status === "PENDING").map((item) => <ApprovalCard key={item.id} item={item} onDone={load} />)}
         {data.cases.length === 0 && <p className="muted">لا توجد قضايا مرتبطة برقمك.</p>}
         {data.cases.map((item) => (
           <section className="card card-pad" key={item.id}>
@@ -73,6 +77,18 @@ export default function PortalPage() {
             )}
           </section>
         ))}
+        {data.approvals.some((item) => item.status !== "PENDING") && (
+          <section className="card card-pad">
+            <h2><Handshake size={17} /> طلبات سابقة</h2>
+            <ul className="rows">{data.approvals.filter((item) => item.status !== "PENDING").map((item) => <li key={item.id}><span>{item.title}<small>القضية {item.legalCase.caseNumber}{item.respondedAt ? ` · ${formatDateTime(item.respondedAt)}` : ""}</small></span><Pill tone={item.status === "APPROVED" ? "good" : item.status === "REJECTED" ? "bad" : "neutral"}>{approvalStatuses[item.status]}</Pill></li>)}</ul>
+          </section>
+        )}
+        {data.reports.length > 0 && (
+          <section className="card card-pad">
+            <h2><FileText size={17} /> التقارير الشهرية</h2>
+            {data.reports.map((report) => <details key={report.id} className="handover-log"><summary><b>{report.title}</b>{report.sharedAt ? ` · ${formatDate(report.sharedAt)}` : ""}</summary><div className="viewer-page">{report.body}</div></details>)}
+          </section>
+        )}
       </main>
     );
   }
@@ -94,9 +110,40 @@ export default function PortalPage() {
           <label><span>رقم الهاتف المسجل لدى المكتب</span><input value={phone} onChange={(event) => setPhone(event.target.value)} type="tel" required dir="ltr" placeholder="+962 7X XXX XXXX" /></label>
           {error && <div className="notice notice-error">{error}</div>}
           <button className="btn btn-gold btn-lg">إرسال الرمز</button>
-          <small><ShieldCheck size={15} /> تعرض البوابة حالة القضية وجلساتها فقط</small>
+          <small><ShieldCheck size={15} /> تعرض البوابة حالة القضية وجلساتها وطلبات الموافقة والتقارير</small>
         </form>
       )}
     </main>
+  );
+}
+
+function ApprovalCard({ item, onDone }: { item: Approval; onDone: () => Promise<unknown> }) {
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function answer(approve: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      await send("/api/portal/approvals", "PATCH", { id: item.id, approve, note: note.trim() || undefined });
+      await onDone();
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : "تعذر إرسال الرد.");
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="card card-pad approval-card">
+      <div className="wa-head"><b><Handshake size={17} /> مطلوب موافقتك: {item.title}</b><Pill tone="warn">القضية {item.legalCase.caseNumber}</Pill></div>
+      {item.amount && <p><b>المبلغ: {money(item.amount)}</b></p>}
+      <div className="viewer-page">{item.body}</div>
+      <label><span>ملاحظة للمكتب (اختياري)</span><textarea rows={2} value={note} onChange={(event) => setNote(event.target.value)} /></label>
+      {error && <div className="notice notice-error">{error}</div>}
+      <div className="form-actions">
+        <button className="btn btn-ghost" disabled={busy} onClick={() => answer(false)}><X size={16} /> أرفض</button>
+        <button className="btn btn-gold" disabled={busy} onClick={() => answer(true)}><Check size={16} /> أوافق</button>
+      </div>
+      <small className="muted">يُحفظ ردك وتاريخه مع النص أعلاه كما هو في ملف القضية.</small>
+    </section>
   );
 }

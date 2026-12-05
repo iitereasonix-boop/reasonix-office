@@ -423,6 +423,70 @@ const publicOffice = await (await fetch(base + "/api/office/public")).json();
 check("the public site reads them without a session", publicOffice.whatsapp === "+962 79 123 4567" && publicOffice.mapUrl === mapLink && publicOffice.address === "عمان، العبدلي");
 check("the public route exposes contact fields only", Object.keys(publicOffice).sort().join() === "address,mapUrl,phone,whatsapp");
 
+// ── Office workflows ──
+for (const path of ["originals", "filings", "service", "approvals", "court-changes", "claims", "expiries", "correspondents", "groups", "hearings/coverage", "handover", "library/watch", "workload", "client-reports", "clients/merge", "profitability", `court?date=2026-12-01`]) {
+  const r = await senior.api(`/api/${path}`);
+  check(`senior reads /api/${path}`, r.status === 200, `${r.status} ${r.text.slice(0, 160)}`);
+}
+check("trainee cannot see profitability", (await trainee.api("/api/profitability")).status === 403);
+check("trainee cannot see workload", (await trainee.api("/api/workload")).status === 403);
+check("trainee cannot hand over files", (await trainee.api("/api/handover", post({ fromUserId: "x", reason: "LEAVE", items: [{ kind: "TASK", entityId: "x", toUserId: "x" }] }))).status === 403);
+check("trainee cannot read another case's originals", ((await trainee.api(`/api/originals?caseId=${family.id}`)).json?.originals ?? []).length === 0);
+
+const original = await secretary.api("/api/originals", post({ caseId: civil.id, kind: "POWER_OF_ATTORNEY", title: "وكالة عامة", deliveredBy: "الموكل", receivedAt: "2026-12-01T07:00:00.000Z", location: "الخزنة" }));
+check("an original is received", original.status === 201, original.text.slice(0, 200));
+const originalId = original.json?.original?.id;
+check("checking in what is in the office is refused", (await secretary.api(`/api/originals?id=${originalId}`, patch({ action: "CHECKED_IN", location: "الخزنة" }))).status === 409);
+check("an original goes out with a person", (await secretary.api(`/api/originals?id=${originalId}`, patch({ action: "CHECKED_OUT", person: "المحامي" }))).status === 200);
+check("closing refuses originals-returned while one is out", (await senior.api(`/api/cases/closing?caseId=${civil.id}`, patch({ originalsReturned: true }))).status === 409);
+check("it is returned to the client", (await secretary.api(`/api/originals?id=${originalId}`, patch({ action: "RETURNED_TO_CLIENT", person: "الموكل" }))).status === 200);
+check("then originals-returned can be ticked", (await senior.api(`/api/cases/closing?caseId=${civil.id}`, patch({ originalsReturned: true }))).status === 200);
+check("archiving waits for the whole checklist", (await senior.api(`/api/cases/closing?caseId=${civil.id}`, post({ archive: true }))).status === 409);
+
+const filing = await trainee.api("/api/filings", post({ caseId: civil.id, title: "مذكرة دفاع", kind: "MEMO" }));
+check("a filing is tracked", filing.status === 201, filing.text.slice(0, 200));
+check("filed needs a date and incoming number", (await trainee.api(`/api/filings?id=${filing.json?.filing?.id}`, patch({ status: "FILED" }))).status === 400);
+check("filed with date and number", (await trainee.api(`/api/filings?id=${filing.json?.filing?.id}`, patch({ status: "FILED", filedAt: "2026-12-02T07:00:00.000Z", incomingNumber: "5521" }))).status === 200);
+
+const claim = await trainee.api("/api/claims", post({ caseId: civil.id, title: "دين فواتير", principal: 1000, startsOn: "2026-01-01T00:00:00.000Z", annualRate: 9 }));
+check("a money claim is opened", claim.status === 201, claim.text.slice(0, 200));
+check("a partial payment is recorded", (await trainee.api("/api/claims?action=entry", post({ claimId: claim.json?.claim?.id, kind: "PAYMENT", on: "2026-06-01T00:00:00.000Z", amount: 200 }))).status === 201);
+check("the secretary cannot approve a statement", (await secretary.api("/api/claims?action=approve", post({ claimId: claim.json?.claim?.id, asOf: "2026-12-01T00:00:00.000Z" }))).status === 403);
+const statement = await trainee.api("/api/claims?action=approve", post({ claimId: claim.json?.claim?.id, asOf: "2026-12-01T00:00:00.000Z" }));
+check("a lawyer approves a statement", statement.status === 201 && Number(statement.json?.statement?.total) > 800, statement.text.slice(0, 200));
+
+const notice = new FormData();
+notice.set("text", "محكمة بداية حقوق عمان القضية رقم 2026/124 تقرر تأجيل الجلسة إلى يوم 20/12/2026 الساعة 10:00");
+const change = await secretary.api("/api/court-changes", { method: "POST", body: notice });
+check("a court notice is matched to its case", change.status === 201 && change.json?.change?.caseId === civil.id, change.text.slice(0, 300));
+const applied = await secretary.api(`/api/court-changes?id=${change.json?.change?.id}`, patch({ notifyClient: true }));
+check("applying it moves the hearing and drafts a message", applied.status === 200, applied.text.slice(0, 300));
+check("the hearing is in the calendar", ((await senior.api(`/api/cases?id=${civil.id}`)).json.case.hearings ?? []).some((item) => item.startsAt === "2026-12-20T07:00:00.000Z"));
+
+const approval = await secretary.api("/api/approvals", post({ caseId: civil.id, kind: "SETTLEMENT", title: "عرض تسوية", body: "عرض الخصم دفع 800 دينار مقابل إسقاط الدعوى.", amount: 800 }));
+check("an approval request is sent", approval.status === 201, approval.text.slice(0, 200));
+check("a trainee cannot send approval requests", (await trainee.api("/api/approvals", post({ caseId: civil.id, kind: "OTHER", title: "طلب", body: "نص طلب الموافقة" }))).status === 403);
+
+const lawyer = await senior.api("/api/correspondents", post({ name: "محامٍ مراسل", phone: "0790000099", governorate: "إربد" }));
+const assignment = await senior.api("/api/correspondents?action=assign", post({ caseId: civil.id, correspondentId: lawyer.json?.correspondent?.id, task: "حضور جلسة وطلب التأجيل", documentIds: [seniorCase.documents[0].id], validDays: 3 }));
+const token = assignment.json?.link?.split("/assignment/")[1];
+check("a correspondent link is issued once", assignment.status === 201 && Boolean(token), assignment.text.slice(0, 200));
+const external = await fetch(`${base}/api/external/assignment?token=${token}`);
+const externalBody = await external.json();
+check("the correspondent sees the task and only the chosen documents", external.status === 200 && externalBody.documents.length === 1 && !("clientId" in externalBody));
+check("an unchosen document is refused", (await fetch(`${base}/api/external/assignment?token=${token}&doc=${seniorCase.documents[1].id}`)).status === 403);
+check("a wrong token is refused", (await fetch(`${base}/api/external/assignment?token=${"x".repeat(43)}`)).status === 404);
+const reported = await fetch(`${base}/api/external/assignment`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, resultNote: "حضرت وأُجلت الجلسة", expenseAmount: 25 }) });
+check("the correspondent reports back", reported.status === 200);
+check("a second report is refused", (await fetch(`${base}/api/external/assignment`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, resultNote: "تعديل" }) })).status === 409);
+
+const redaction = await senior.api(`/api/documents/redact?id=${seniorCase.documents[0].id}`);
+check("redaction suggestions load", redaction.status === 200 && Array.isArray(redaction.json?.findings));
+check("the secretary cannot redact", (await secretary.api(`/api/documents/redact?id=${seniorCase.documents[0].id}`)).status === 403);
+const ids = seniorCase.documents.map((doc) => doc.id);
+check("the pre-filing check runs", (await senior.api(`/api/documents/check?mode=filing&main=${ids[0]}&attachments=${ids.slice(1).join(",")}`)).status === 200);
+check("the scan comparison runs", (await senior.api(`/api/documents/check?mode=compare&a=${ids[0]}&b=${ids[1]}`)).status === 200);
+
 const health = await fetch(base + "/api/health");
 check("health reports the database and RLS", health.status === 200 && (await health.json()).rlsEnforced === true);
 
