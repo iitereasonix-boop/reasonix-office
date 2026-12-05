@@ -6,6 +6,7 @@ import { isAssistantConfigured } from "@/lib/assistant/client";
 import { ANTHROPIC, detectProvider, providerLabel } from "@/lib/assistant/providers";
 import { logAudit, withDatabaseAccess } from "@/lib/auth";
 import { seal } from "@/lib/crypto";
+import { isMailConfigured, verifyMail } from "@/lib/mailer";
 import { isWhatsappConfigured } from "@/lib/whatsapp";
 
 const senior = [Role.SENIOR_LAWYER];
@@ -51,6 +52,17 @@ const contactSchema = z.object({
   officeMapUrl: z.union([z.string().trim().max(2000).refine(isGoogleMapsUrl), z.literal("")]),
 });
 
+// The mailbox password is write-only too: left out, the saved one is kept.
+const mailSchema = z.object({
+  mailHost: z.string().trim().min(3).max(200).regex(/^[a-z0-9.-]+$/i),
+  mailPort: z.number().int().refine((port) => [25, 465, 587, 2525].includes(port)),
+  mailUser: z.string().trim().toLowerCase().email().max(200),
+  mailPassword: z.string().min(1).max(400).optional(),
+  mailFromName: z.string().trim().max(120).optional(),
+  officeSignature: z.string().trim().max(1000).optional(),
+});
+const signatureOnlySchema = z.object({ officeSignature: z.string().trim().max(1000) });
+
 // Write-only: nothing in this file ever sends the key back, not even a part of it.
 const keySchema = z.object({ aiApiKey: z.string().trim().regex(/^\S{20,400}$/).nullable() });
 
@@ -64,12 +76,14 @@ const templateSchema = z.object({
 
 export const GET = route(staffRoles, async (user) => {
   const data = await withDatabaseAccess(user, async (tx) => ({
-    settings: await tx.officeSetting.findUniqueOrThrow({ where: { id: 1 }, omit: { aiApiKey: true, officePhoto: true } }),
+    settings: await tx.officeSetting.findUniqueOrThrow({ where: { id: 1 }, omit: { aiApiKey: true, officePhoto: true, mailPassword: true, emailLogo: true } }),
     rules: await tx.deadlineRule.findMany({ where: { deletedAt: null }, orderBy: { createdAt: "desc" } }),
     templates: await tx.messageTemplate.findMany({ orderBy: { kind: "asc" } }),
     holidays: await tx.holiday.findMany({ orderBy: { startsOn: "asc" } }),
+    mail: await tx.officeSetting.findUniqueOrThrow({ where: { id: 1 }, select: { mailHost: true, mailPort: true, mailUser: true, mailPassword: true, emailLogoMimeType: true } }),
   }));
-  return { ...data, integrations: { claudeKey: await isAssistantConfigured(), aiProvider: providerLabel(data.settings.aiProvider ?? ANTHROPIC), whatsapp: isWhatsappConfigured() } };
+  const { mail, ...rest } = data;
+  return { ...rest, integrations: { mail: isMailConfigured(mail), emailLogo: Boolean(mail.emailLogoMimeType), claudeKey: await isAssistantConfigured(), aiProvider: providerLabel(data.settings.aiProvider ?? ANTHROPIC), whatsapp: isWhatsappConfigured() } };
 });
 
 export const PATCH = route(senior, async (user, request) => {
@@ -84,6 +98,35 @@ export const PATCH = route(senior, async (user, request) => {
     const { officeWhatsapp, officeAddress, officeMapUrl } = await parseBody(request, contactSchema, "راجع رقم الواتساب ورابط Google Maps.");
     await withDatabaseAccess(user, (tx) => tx.officeSetting.update({ where: { id: 1 }, data: { officeWhatsapp: officeWhatsapp || null, officeAddress: officeAddress || null, officeMapUrl: officeMapUrl || null } }));
     await logAudit(user, "SETTINGS_UPDATED", "OfficeSetting", "1", { fields: ["contact"] });
+    return { ok: true };
+  }
+  if (target === "mail") {
+    const input = await parseBody(request, mailSchema, "راجع خادم البريد والمنفذ وعنوان البريد.");
+    const saved = await withDatabaseAccess(user, (tx) => tx.officeSetting.findUniqueOrThrow({ where: { id: 1 }, select: { mailPassword: true } }));
+    const mailPassword = input.mailPassword ? seal(input.mailPassword) : saved.mailPassword;
+    if (!mailPassword) throw new HttpError("اكتب كلمة مرور البريد (أو كلمة مرور التطبيق).");
+    // Checked against the server before saving, so a typo shows now and not on the first email.
+    try {
+      await verifyMail({ ...input, mailPassword });
+    } catch {
+      throw new HttpError("تعذر الدخول إلى خادم البريد بهذه البيانات. راجع الخادم والمنفذ وكلمة المرور.");
+    }
+    await withDatabaseAccess(user, (tx) => tx.officeSetting.update({
+      where: { id: 1 },
+      data: { mailHost: input.mailHost, mailPort: input.mailPort, mailUser: input.mailUser, mailPassword, mailFromName: input.mailFromName || null, ...(input.officeSignature !== undefined ? { officeSignature: input.officeSignature || null } : {}) },
+    }));
+    await logAudit(user, "SETTINGS_UPDATED", "OfficeSetting", "1", { fields: ["mail"], host: input.mailHost, user: input.mailUser });
+    return { ok: true };
+  }
+  if (target === "office-signature") {
+    const { officeSignature } = await parseBody(request, signatureOnlySchema, "التوقيع طويل جداً.");
+    await withDatabaseAccess(user, (tx) => tx.officeSetting.update({ where: { id: 1 }, data: { officeSignature: officeSignature || null } }));
+    await logAudit(user, "SETTINGS_UPDATED", "OfficeSetting", "1", { fields: ["officeSignature"] });
+    return { ok: true };
+  }
+  if (target === "mail-disconnect") {
+    await withDatabaseAccess(user, (tx) => tx.officeSetting.update({ where: { id: 1 }, data: { mailPassword: null } }));
+    await logAudit(user, "SETTINGS_UPDATED", "OfficeSetting", "1", { fields: ["mail"], disconnected: true });
     return { ok: true };
   }
   if (target === "ai-key") {

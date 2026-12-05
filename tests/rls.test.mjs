@@ -160,3 +160,29 @@ test("an approved claim statement cannot be changed", () => as("SENIOR_LAWYER", 
   for (const sql of [`UPDATE "ClaimStatement" SET total = 1 WHERE id = 'st-1'`, `DELETE FROM "ClaimStatement" WHERE id = 'st-1'`]) assert.equal((await db.query(sql)).rowCount, 0, sql);
   assert.equal(Number((await db.query(`SELECT total FROM "ClaimStatement" WHERE id = 'st-1'`)).rows[0].total), 1000);
 }));
+
+test("a personal signature is visible and editable by its owner only, the office owner included", async () => {
+  await as("TRAINEE_LAWYER", ids.trainee, async () => {
+    await db.query(`INSERT INTO "UserSignature" ("userId", "fullName", "updatedAt") VALUES ($1, 'المتدرب', now())`, [ids.trainee]);
+    assert.equal(await count("UserSignature"), 1);
+    await db.query("SAVEPOINT s");
+    await assert.rejects(db.query(`INSERT INTO "UserSignature" ("userId", "fullName", "updatedAt") VALUES ($1, 'منتحل', now())`, [ids.secretary]), /row-level security/);
+    await db.query("ROLLBACK TO s");
+    await db.query("SELECT set_config('app.user_role', 'SENIOR_LAWYER', true), set_config('app.user_id', $1, true)", [ids.senior]);
+    assert.equal(await count("UserSignature"), 0, "the senior lawyer cannot read it");
+    assert.equal((await db.query(`UPDATE "UserSignature" SET "fullName" = 'x'`)).rowCount, 0);
+    assert.equal((await db.query(`DELETE FROM "UserSignature"`)).rowCount, 0);
+    await db.query("SELECT set_config('app.user_role', 'CLIENT', true), set_config('app.user_id', 'portal-user', true), set_config('app.client_id', $1, true)", [ids.clientId]);
+    assert.equal(await count("UserSignature"), 0);
+    await db.query("SELECT set_config('app.user_role', 'TRAINEE_LAWYER', true), set_config('app.user_id', $1, true)", [ids.trainee]);
+    assert.equal((await db.query(`SELECT "fullName" FROM "UserSignature"`)).rows[0].fullName, "المتدرب");
+  });
+});
+
+test("sent email is recorded by its sender only and never changed", () => as("SECRETARY", ids.secretary, async () => {
+  await db.query(`INSERT INTO "EmailMessage" (id, "sentById", mailbox, "to", subject, body, signature, status) VALUES ('em-1', $1, 'SHARED', ARRAY['a@b.co'], 'موضوع', 'نص', 'OFFICE', 'SENT')`, [ids.secretary]);
+  await db.query("SAVEPOINT s");
+  await assert.rejects(db.query(`INSERT INTO "EmailMessage" (id, "sentById", mailbox, "to", subject, body, signature, status) VALUES ('em-2', $1, 'SHARED', ARRAY['a@b.co'], 'x', 'x', 'NONE', 'SENT')`, [ids.senior]), /row-level security/);
+  await db.query("ROLLBACK TO s");
+  assert.equal((await db.query(`UPDATE "EmailMessage" SET body = 'x' WHERE id = 'em-1'`)).rowCount, 0);
+}));

@@ -21,6 +21,7 @@ const env = {
   WHATSAPP_APP_SECRET: "test-secret",
   WHATSAPP_VERIFY_TOKEN: "verify",
   WHATSAPP_API_BASE: "http://localhost:4600",
+  EMAIL_TRANSPORT: "json",
 };
 
 async function recreate() {

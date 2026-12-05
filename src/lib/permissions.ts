@@ -39,6 +39,7 @@ export const SECTIONS: Section[] = [
   { key: "groups", label: "الملفات الجماعية", pages: ["/app/groups"], apis: ["/api/groups"], blockReads: true },
   { key: "client-reports", label: "تقارير الشركات الشهرية", pages: ["/app/client-reports"], apis: ["/api/client-reports"], blockReads: true },
   { key: "document-tools", label: "حجب البيانات وفحص المستندات", pages: [], apis: ["/api/documents/redact", "/api/documents/check"], blockReads: true },
+  { key: "email", label: "البريد الإلكتروني", pages: ["/app/mail"], apis: ["/api/email"], blockReads: true },
   { key: "court-mode", label: "وضع المحكمة دون اتصال", pages: [], apis: ["/api/court"], blockReads: true },
 ];
 

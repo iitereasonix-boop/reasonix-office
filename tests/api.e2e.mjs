@@ -487,6 +487,40 @@ const ids = seniorCase.documents.map((doc) => doc.id);
 check("the pre-filing check runs", (await senior.api(`/api/documents/check?mode=filing&main=${ids[0]}&attachments=${ids.slice(1).join(",")}`)).status === 200);
 check("the scan comparison runs", (await senior.api(`/api/documents/check?mode=compare&a=${ids[0]}&b=${ids[1]}`)).status === 200);
 
+// ── Personal signatures and office email ──
+check("no signature at first", (await trainee.api("/api/profile/signature")).json?.signature === null);
+const savedSignature = await trainee.api("/api/profile/signature", { method: "PUT", body: JSON.stringify({ fullName: "توقيع المتدرب الخاص", jobTitle: "محامٍ متدرب", phone: "0790000123", email: "trainee.sign@example.com", includeLogo: false }) });
+check("a staff member saves their own signature", savedSignature.status === 200, savedSignature.text.slice(0, 200));
+check("the owner reads it back", (await trainee.api("/api/profile/signature")).json?.signature?.fullName === "توقيع المتدرب الخاص");
+const seniorView = await senior.api("/api/profile/signature");
+check("the office owner gets only their own signature, never the employee's", seniorView.status === 200 && seniorView.json.signature === null && !seniorView.text.includes("توقيع المتدرب"));
+check("a user id in the request changes nothing", !(await senior.api(`/api/profile/signature?userId=x&id=x`)).text.includes("توقيع المتدرب"));
+const teamView = await senior.api("/api/team?all=1");
+check("team settings never carry signatures", teamView.status === 200 && !teamView.text.includes("توقيع المتدرب") && !teamView.text.includes("trainee.sign@"));
+await secretary.api("/api/profile/signature", { method: "PUT", body: JSON.stringify({ fullName: "توقيع السكرتيرة الخاص", includeLogo: true }) });
+
+check("email waits for the office mailbox", (await trainee.api("/api/email", post({ to: ["client@example.com"], subject: "تجربة", body: "نص", mailbox: "PERSONAL" }))).status === 409);
+check("only the office owner connects the mailbox", (await secretary.api("/api/office?target=mail", patch({ mailHost: "smtp.example.com", mailPort: 587, mailUser: "info@example.com", mailPassword: "secret-pass" }))).status === 403);
+check("the mailbox is connected", (await senior.api("/api/office?target=mail", patch({ mailHost: "smtp.example.com", mailPort: 587, mailUser: "info@example.com", mailPassword: "secret-pass", mailFromName: "مكتب الاختبار" }))).status === 200);
+check("the office signature is saved", (await senior.api("/api/office?target=office-signature", patch({ officeSignature: "مكتب الاختبار للمحاماة\nهاتف المكتب 065000000" }))).status === 200);
+const mailView = await secretary.api("/api/office");
+check("the mailbox password never comes back", mailView.json?.integrations?.mail === true && !mailView.text.includes("secret-pass") && !("mailPassword" in (mailView.json?.settings ?? {})));
+
+const personalMail = await trainee.api("/api/email", post({ caseId: civil.id, to: ["client@example.com"], subject: "موعد الجلسة", body: "تحية طيبة، الجلسة القادمة يوم الأحد.", mailbox: "PERSONAL" }));
+const personalSent = personalMail.json?.sent;
+check("a personal email carries its sender's signature at the end", personalMail.status === 201 && personalSent?.text.endsWith("-- \nتوقيع المتدرب الخاص\nمحامٍ متدرب\nهاتف: 0790000123\ntrainee.sign@example.com") && personalSent?.html.includes("توقيع المتدرب الخاص"), personalMail.text.slice(0, 400));
+check("replies go to the sender", personalSent?.replyTo?.[0]?.address === "trainee.sign@example.com" || personalSent?.replyTo?.address === "trainee.sign@example.com", JSON.stringify(personalSent?.replyTo));
+const unsigned = await trainee.api("/api/email", post({ to: ["client@example.com"], subject: "دون توقيع", body: "نص قصير", mailbox: "PERSONAL", includeSignature: false }));
+check("the signature can be left off one message", unsigned.status === 201 && unsigned.json?.sent?.text === "نص قصير");
+const sharedMail = await secretary.api("/api/email", post({ to: ["client@example.com"], subject: "من المكتب", body: "إشعار من المكتب", mailbox: "SHARED" }));
+const sharedText = sharedMail.json?.sent?.text ?? "";
+check("the shared mailbox uses the office signature, never a personal one", sharedMail.status === 201 && sharedText.includes("مكتب الاختبار للمحاماة") && !sharedText.includes("توقيع السكرتيرة") && !sharedText.includes("توقيع المتدرب"), sharedText);
+check("the shared mailbox sends in the office's name", sharedMail.json?.sent?.from?.name === "مكتب الاختبار" || String(sharedMail.json?.sent?.from).includes("مكتب الاختبار"), JSON.stringify(sharedMail.json?.sent?.from));
+const caseMail = await senior.api(`/api/email?caseId=${civil.id}`);
+check("the case shows the email without the private signature", caseMail.json?.emails?.length === 1 && !caseMail.text.includes("توقيع المتدرب") && !caseMail.text.includes("0790000123"));
+check("an email on another case is refused to a trainee", (await trainee.api("/api/email", post({ caseId: family.id, to: ["x@example.com"], subject: "x", body: "x", mailbox: "PERSONAL" }))).status === 404);
+check("a bad address is refused", (await trainee.api("/api/email", post({ to: ["not-an-email"], subject: "x", body: "x", mailbox: "PERSONAL" }))).status === 400);
+
 const health = await fetch(base + "/api/health");
 check("health reports the database and RLS", health.status === 200 && (await health.json()).rlsEnforced === true);
 

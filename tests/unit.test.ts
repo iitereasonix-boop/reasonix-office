@@ -10,6 +10,7 @@ import { mojCaseNumber, proposeDeadline, ruleApplies, type Closure } from "../sr
 import { buildCalendar } from "../src/lib/ics";
 import { hearingDate, verifyExtraction } from "../src/lib/intake";
 import { splitArticles } from "../src/lib/legal";
+import { composeEmail, officeSignatureLines, signatureLines } from "../src/lib/signature";
 import {
   applyRedaction, claimStatement, compareScan, detectSensitive, diffArticles, findClashes, findDuplicates, mergedAliases, parseCourtNotice, partyKey,
   preFilingCheck, profitability, referenceMatches, serviceState, workload,
@@ -488,4 +489,17 @@ test("pre-filing check treats 124/2026 and 2026/124 as the same case", () => {
   const numbers = notes.filter((note) => note.message.includes("الغلاف"));
   assert.equal(numbers.length, 1);
   assert.ok(numbers[0].message.includes("2026/130"));
+});
+
+test("email signatures: lines, placement at the end, and escaping", () => {
+  const lines = signatureLines({ fullName: "سارة <b>", jobTitle: "محامية", phone: "0790000000", email: "sara@example.com", extra: "مكتب المحاماة\n\nعمّان" });
+  assert.deepEqual(lines, ["سارة <b>", "محامية", "هاتف: 0790000000", "sara@example.com", "مكتب المحاماة", "عمّان"]);
+  const mail = composeEmail("السلام عليكم\nالمرفق.", lines, true);
+  assert.ok(mail.text.endsWith("-- \nسارة <b>\nمحامية\nهاتف: 0790000000\nsara@example.com\nمكتب المحاماة\nعمّان"));
+  assert.ok(mail.html.includes("سارة &lt;b&gt;") && !mail.html.includes("<b>سارة <b>"));
+  assert.ok(mail.html.includes("cid:office-logo@signature"));
+  const bare = composeEmail("نص", [], false);
+  assert.equal(bare.text, "نص");
+  assert.ok(!bare.html.includes("<table"));
+  assert.deepEqual(officeSignatureLines(" مكتب \n\n هاتف "), ["مكتب", "هاتف"]);
 });

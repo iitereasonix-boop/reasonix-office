@@ -5,6 +5,8 @@ export const typeColor = (type: string) =>
   `var(--cat-${["CIVIL", "COMMERCIAL", "CRIMINAL", "PERSONAL_STATUS", "ADMINISTRATIVE"].indexOf(type) + 1})`;
 
 const actionLabels: Record<string, string> = {
+  EMAIL_SENT: "أرسل رسالة بريد إلكتروني",
+  EMAIL_FAILED: "تعذر إرسال رسالة بريد",
   CASE_CREATED: "فُتحت القضية", CASE_UPDATED: "عُدّلت بيانات القضية", CASE_DELETED: "حُذفت القضية", CASE_UPDATE_ADDED: "أضيف تحديث",
   HEARING_CREATED: "سُجلت جلسة", HEARING_UPDATED: "عُدّلت جلسة", HEARING_DELETED: "حُذفت جلسة",
   JUDGMENT_CREATED: "سُجل حكم", JUDGMENT_UPDATED: "عُدّل حكم", JUDGMENT_DELETED: "حُذف حكم", JUDGMENT_CONFIRMDEADLINE: "أُكد موعد الطعن", JUDGMENT_DISMISSDEADLINE: "أُلغي اقتراح موعد الطعن",

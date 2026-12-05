@@ -32,6 +32,7 @@ model User {
   agentRuns           AgentRun[]
   expensesCreated     CaseExpense[]
   timeEntries         TimeEntry[]
+  signature           UserSignature?
 }
 
 model Session {
@@ -122,6 +123,7 @@ model LegalCase {
   invoices         Invoice[]
   expenses         CaseExpense[]
   timeEntries      TimeEntry[]
+  emails           EmailMessage[]
 
   @@index([clientId, status])
   @@index([assignedLawyerId])
@@ -372,6 +374,16 @@ model OfficeSetting {
   aiApiKey            String?
   aiProvider          String?
   aiModel             String?
+  /// The office mailbox used to send email (SMTP). The password is sealed with FIELD_ENCRYPTION_KEY.
+  mailHost            String?
+  mailPort            Int?
+  mailUser            String?
+  mailPassword        String?
+  mailFromName        String?
+  /// The office's general signature, used when sending from the shared mailbox.
+  officeSignature     String?
+  emailLogo           Bytes?
+  emailLogoMimeType   String?
   updatedAt           DateTime  @updatedAt
 }
 
@@ -1277,4 +1289,54 @@ enum CourtChangeStatus {
   PENDING
   APPLIED
   DISMISSED
+}
+
+/// A staff member's personal email signature. Only its owner can read or change it, by database policy.
+model UserSignature {
+  userId      String   @id
+  fullName    String
+  jobTitle    String?
+  phone       String?
+  email       String?
+  extra       String?
+  includeLogo Boolean  @default(true)
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum EmailMailbox {
+  PERSONAL
+  SHARED
+}
+
+enum EmailSignatureKind {
+  PERSONAL
+  OFFICE
+  NONE
+}
+
+enum EmailStatus {
+  SENT
+  FAILED
+}
+
+/// An email sent from the platform. The body is kept without the signature, which stays private to its owner.
+model EmailMessage {
+  id         String             @id @default(cuid())
+  caseId     String?
+  sentById   String
+  mailbox    EmailMailbox
+  to         String[]
+  cc         String[]           @default([])
+  subject    String
+  body       String
+  signature  EmailSignatureKind
+  status     EmailStatus
+  error      String?
+  providerId String?
+  createdAt  DateTime           @default(now())
+  legalCase  LegalCase?         @relation(fields: [caseId], references: [id], onDelete: SetNull)
+
+  @@index([caseId, createdAt])
+  @@index([sentById, createdAt])
 }

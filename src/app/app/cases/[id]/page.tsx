@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { use, useRef, useState } from "react";
 import { useUser } from "@/components/AppShell";
 import { CaseCosts } from "@/components/CaseCosts";
+import { SentEmails } from "@/components/EmailComposer";
 import { ApprovalsCard, ClaimsCard, ClosingModal, CorrespondentsCard, DocumentToolsBar, EstateCard, FilingsCard, OriginalsCard, ServiceCard } from "@/components/CaseWorkflows";
 import { actionLabel, statusTone } from "@/components/case-status";
 import {
@@ -205,6 +206,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
         )}
 
         <CaseCosts caseId={file.id} />
+        <SentEmails caseId={file.id} compact />
         <FilingsCard caseId={file.id} drafts={file.drafts} />
         <ServiceCard caseId={file.id} opposing={file.opposingParties} />
         <OriginalsCard caseId={file.id} />

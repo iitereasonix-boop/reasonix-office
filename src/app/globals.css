@@ -1649,3 +1649,9 @@ li .doc-checks { border: 0; padding: 6px 0 0; }
 .print-sign div { border-top: 1px solid #111; padding-top: 6px; text-align: center; }
 .print-redacted { background: #111; color: #111; border-radius: 2px; }
 @media print { .no-print { display: none !important; } body { background: #fff !important; } .print-sheet { padding: 0; max-width: none; } @page { size: A4; margin: 16mm; } }
+.section-title { font-size: 17px; margin: 6px 0 10px; color: var(--ink-2); }
+.signature-slot { border-top: 1px dashed var(--line-soft); padding-top: 8px; }
+.signature-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.signature-preview { display: flex; gap: 12px; align-items: flex-start; margin-top: 6px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); line-height: 1.8; font-size: 13.5px; }
+.signature-preview img { max-height: 56px; max-width: 130px; border-radius: 6px; background: #fff; }
+.signature-preview > div { display: flex; flex-direction: column; }

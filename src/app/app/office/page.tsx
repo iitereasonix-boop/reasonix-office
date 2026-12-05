@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftRight, BarChart3, CalendarClock, FileClock, FolderKanban, Gauge, Landmark, MailCheck, Merge, Newspaper, PlaneTakeoff, Send, Stamp, UserRoundCheck } from "lucide-react";
+import { ArrowLeftRight, Mail, BarChart3, CalendarClock, FileClock, FolderKanban, Gauge, Landmark, MailCheck, Merge, Newspaper, PlaneTakeoff, Send, Stamp, UserRoundCheck } from "lucide-react";
 import Link from "next/link";
 import { useUser } from "@/components/AppShell";
 import { PageHead } from "@/components/ui";
@@ -11,6 +11,7 @@ export default function OfficeHub() {
   const senior = user.role === "SENIOR_LAWYER";
   const office = senior || user.role === "SECRETARY";
   const tiles = [
+    { href: "/app/mail", icon: Mail, title: "البريد الإلكتروني", hint: "رسائل البريد المرسلة من المنصة، وكتابة رسالة جديدة بتوقيعك أو من بريد المكتب." },
     { href: "/app/court-changes", icon: Newspaper, title: "تحديثات المحكمة", hint: "ارفع إشعار المحكمة، فيطابق القضية ويعرض الموعد القديم والجديد للاعتماد." },
     { href: "/app/filings", icon: Landmark, title: "الإيداعات", hint: "كل مذكرة أو طلب: جاهز أم أودع، رقم الوارد والإيصال." },
     { href: "/app/service", icon: MailCheck, title: "التبليغات", hint: "من تبلّغ ومن يحتاج متابعة، بكل محاولة وإثباتها." },

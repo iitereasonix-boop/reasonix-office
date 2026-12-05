@@ -8,6 +8,7 @@ import { actionLabel } from "@/components/case-status";
 import { caseTypes, courts, formatDateTime, FormFields, FormModal, Loader, Modal, PageHead, Pill, request, roleLabels, send, Toast, useData, type Field } from "@/components/ui";
 import { OFFICE_PHOTO_MAX_BYTES, OFFICE_PHOTO_MIME_TYPES } from "@/lib/office-photo";
 import { SECTIONS } from "@/lib/permissions";
+import { MySignature, OfficeMail } from "@/components/SignatureSettings";
 
 const profileFields = (name: string): Field[] => [{ name: "name", label: "الاسم المعروض", required: true, defaultValue: name, wide: true }];
 const passwordFields: Field[] = [
@@ -40,6 +41,7 @@ export default function SettingsPage() {
     <>
       <PageHead title="الإعدادات" subtitle={`${user.email} · ${roleLabels[user.role]}`} />
       {failure && <div className="notice notice-error">{failure}</div>}
+      <h2 className="section-title">حسابي</h2>
       <div className="report-grid">
         <section className="card card-pad"><h2>الملف الشخصي</h2>
           <form className="form-grid" onSubmit={saveForm(false, "حُفظ الاسم")}><FormFields fields={profileFields(user.name)} /><div className="form-actions wide"><button className="btn btn-gold">حفظ</button></div></form>
@@ -48,6 +50,7 @@ export default function SettingsPage() {
           <form className="form-grid" onSubmit={saveForm(true, "تغيّرت كلمة المرور")}><FormFields fields={passwordFields} /><div className="form-actions wide"><button className="btn btn-gold">تغيير</button></div></form>
         </section>
       </div>
+      <MySignature />
       <CalendarFeed />
       {user.role === "SENIOR_LAWYER" && <Team />}
       {user.role === "SENIOR_LAWYER" && <OfficeControls />}
@@ -73,11 +76,11 @@ function CalendarFeed() {
 }
 
 type Office = {
-  settings: { aiEnabled: boolean; aiEnabledAt: string | null; quietStart: number; quietEnd: number; staleDays: number; officeWhatsapp: string | null; officeAddress: string | null; officeMapUrl: string | null; officePhotoMimeType: string | null; updatedAt: string };
+  settings: { aiEnabled: boolean; aiEnabledAt: string | null; quietStart: number; quietEnd: number; staleDays: number; officeWhatsapp: string | null; officeAddress: string | null; officeMapUrl: string | null; officePhotoMimeType: string | null; updatedAt: string; mailHost: string | null; mailPort: number | null; mailUser: string | null; mailFromName: string | null; officeSignature: string | null };
   rules: { id: string; name: string; days: number; base: string; legalBasis: string; caseType: string | null; court: string | null; rollForward: boolean; pauseInVacation: boolean }[];
   holidays: { id: string; name: string; startsOn: string; endsOn: string; kind: string }[];
   templates: { kind: string; name: string; body: string; metaName: string | null; autoSend: boolean; active: boolean }[];
-  integrations: { claudeKey: boolean; aiProvider: string | null; whatsapp: boolean };
+  integrations: { claudeKey: boolean; aiProvider: string | null; whatsapp: boolean; mail: boolean; emailLogo: boolean };
 };
 
 function OfficeControls() {
@@ -91,6 +94,7 @@ function OfficeControls() {
     <>
       <OfficePhoto settings={settings} reload={reload} />
       <OfficeContact settings={settings} reload={reload} />
+      <OfficeMail settings={settings} connected={integrations.mail} logo={integrations.emailLogo} reload={reload} />
       <div className="report-grid team-card">
         <AiKey saved={integrations.claudeKey} reload={reload} />
         <section className="card card-pad">
